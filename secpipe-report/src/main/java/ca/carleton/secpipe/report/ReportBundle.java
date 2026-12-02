@@ -4,6 +4,7 @@ import ca.carleton.secpipe.contracts.config.SecPipeConfig.OutputFormat;
 import ca.carleton.secpipe.contracts.json.ContractJson;
 import ca.carleton.secpipe.contracts.json.LedgerCodec;
 import ca.carleton.secpipe.contracts.json.RunMetadataCodec;
+import ca.carleton.secpipe.report.html.HtmlWriter;
 import ca.carleton.secpipe.report.patch.FixedPatches;
 import ca.carleton.secpipe.report.patch.PatchSource;
 import ca.carleton.secpipe.validators.CapPolicy;
@@ -32,6 +33,7 @@ public record ReportBundle(Map<String, String> files, Optional<String> incomplet
     public static final String METADATA = "run-metadata.json";
     public static final String SARIF = "secpipe.sarif";
     public static final String MARKDOWN = "report.md";
+    public static final String HTML = HtmlWriter.FILE_NAME;
     /** Only the {@code fixed} patches, concatenated; absent when nothing is fixed. */
     public static final String FIXES_PATCH = FixedPatches.FILE_NAME;
 
@@ -45,9 +47,9 @@ public record ReportBundle(Map<String, String> files, Optional<String> incomplet
     }
 
     /**
-     * Renders and validates. The three JSON files are always produced; SARIF and Markdown follow {@code formats}
-     * (HTML and metrics are not produced here). Validation covers findings.json (schema plus rules F1-F9), and the
-     * ledger and run-metadata schemas.
+     * Renders and validates. The three JSON files are always produced; SARIF, Markdown and HTML follow
+     * {@code formats} (metrics are not produced here). Validation covers findings.json (schema plus rules F1-F9),
+     * and the ledger and run-metadata schemas.
      */
     public static ReportBundle render(ReportInputs inputs, ReportRenderer renderer, Set<OutputFormat> formats) {
         return render(inputs, renderer, formats, PatchSource.NONE);
@@ -86,6 +88,9 @@ public record ReportBundle(Map<String, String> files, Optional<String> incomplet
         if (formats.contains(OutputFormat.MARKDOWN)) {
             files.put(MARKDOWN, renderer instanceof DefaultReportRenderer
                     ? MarkdownWriter.render(inputs, patches) : renderer.markdown(inputs));
+        }
+        if (formats.contains(OutputFormat.HTML)) {
+            files.put(HTML, HtmlWriter.render(inputs, patches));
         }
         FixedPatches.combine(inputs.findings(), patches).ifPresent(p -> files.put(FIXES_PATCH, p));
         return new ReportBundle(files, Optional.empty());

@@ -100,6 +100,7 @@ Files written to the output directory:
 | `run-metadata.json` | Settings, budget, sandbox status, terminal state |
 | `secpipe.sarif` | SARIF 2.1.0 for code-scanning viewers |
 | `report.md` | Human-readable report rendered from the JSON above, with a Remediation section |
+| `report.html` | The same report as one offline HTML page (search and verdict filter, rejected claims in a collapsed appendix) |
 | `patches/` | One patch file per fix attempt (section 6) |
 | `secpipe-fixes.patch` | The verified fixes only, as one patch you can apply (section 6) |
 
@@ -207,7 +208,7 @@ Not delivered in this build (see `docs/PLAN.md`, "Re-plan 2026-11-17 (lean)"):
 - `secpipe diff`.
 - **No GitHub Action.** `action.yml` and PR comments/suggestions are not built; `--enable-fixes pr` exits 2. SecPipe
   is a CLI only.
-- No HTML report (`report.md` and SARIF only), no `secpipe doctor` or `secpipe report`.
+- No `secpipe doctor` or `secpipe report`.
 - `--llm-provider ollama` exits 2 with a hint (no Ollama provider is built); use `--llm-provider openai-compatible
   --llm-base-url http://localhost:11434/v1 --model <name>`.
 - `--scope diff` falls back to a full scan with a note; `--print-prompts` and `--engine langgraph4j` exit 2 with a
@@ -218,5 +219,5 @@ Not delivered in this build (see `docs/PLAN.md`, "Re-plan 2026-11-17 (lean)"):
   portability are unmeasured.
 
 Stretch items (moved to `docs/work-orders/stretch/`): the GitHub Action (and `--enable-fixes pr`), dependency
-scanning and dependency-upgrade fixes, incremental scans and `secpipe diff`, HTML report, release packaging, and the
+scanning and dependency-upgrade fixes, incremental scans and `secpipe diff`, release packaging, and the
 extra analyzers. Update this section whenever one lands.
