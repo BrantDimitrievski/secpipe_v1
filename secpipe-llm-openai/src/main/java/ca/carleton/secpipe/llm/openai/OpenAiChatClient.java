@@ -66,9 +66,9 @@ final class OpenAiChatClient implements ProviderClient {
         m.put("messages", List.of(
                 Map.of("role", "system", "content", r.systemPrompt()),
                 Map.of("role", "user", "content", r.userPrompt())));
-        // openai-compatible servers get the agent's schema; api.openai.com's strict mode rejects our conditionals.
-        m.put("response_format", official ? Map.of("type", "json_object")
-                : StructuredOutput.responseFormat(r.jsonSchemaId()).orElse(Map.of("type", "json_object")));
+        // json_object, not json_schema: on OpenRouter one qwen4 host (Makora) answered a strict schema with filler
+        // ("description": "d") in 4 of 4 probes, while json_object plus the prompt's field list was right 4 of 4.
+        m.put("response_format", Map.of("type", "json_object"));
         if (official) {
             m.put("max_completion_tokens", r.maxOutputTokens());
         } else {

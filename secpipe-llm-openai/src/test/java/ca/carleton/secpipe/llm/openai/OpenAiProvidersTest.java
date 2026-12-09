@@ -226,21 +226,6 @@ class OpenAiProvidersTest {
     }
 
     @Test
-    void compatibleSendsTheAgentSchemaAndOfficialOpenAiKeepsJsonObject() throws Exception {
-        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withBody(fixture("chat-ok.json"))));
-        LlmClient.Request disprover = new LlmClient.Request("s", "u", "agent/disprover-result.schema.json", 500, 0.2,
-                "disprover.v1");
-
-        compatible(Map.of()).complete("m", disprover);
-        wm.verify(postRequestedFor(urlEqualTo(PATH)).withRequestBody(containing("\"type\":\"json_schema\""))
-                .withRequestBody(containing("\"name\":\"disprover_result\"")));
-
-        wm.resetRequests();
-        openai(Map.of("OPENAI_API_KEY", KEY)).complete("m", disprover);
-        wm.verify(postRequestedFor(urlEqualTo(PATH)).withRequestBody(containing("\"json_object\"")));
-    }
-
-    @Test
     void compatibleWorksWithoutKeyAndOmitsAuthorizationHeader() throws Exception {
         wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withBody(fixture("chat-ok.json"))));
 

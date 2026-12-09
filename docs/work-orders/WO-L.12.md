@@ -1,33 +1,35 @@
-### WO-L.12: Send the agent's JSON schema to openai-compatible servers; 10-minute request timeout
+### WO-L.12: 10-minute request timeout for reasoning models; keep json_object (schema-constrained output measured and rejected)
 Wave: 17   Depends on: WO-L.11   Blocks: none
 Milestone: Oral Jan 25
 Traces: FR-11 · L
 Suggested human owner: Brant Dimitrievski (reviewer: Clinton Odinamadu)
 Size: S
 
-Goal (2–3 sentences): The first real runs on `qwen/qwen4-35b-a3b` (OpenRouter) discarded every disprover reply: the prompt names only the schema id, so the model invented fields (`cwe`) and left out required ones (`entrypoint_valid`). `LlmClient.Request` already carries `jsonSchemaId` "for providers that support structured output"; send that schema as `response_format` to openai-compatible servers. Reasoning replies with the larger caps (WO-G.15) also take longer than the old 2-minute timeout.
+Goal (2–3 sentences): With the larger output caps of WO-G.15 (16,000 and 24,000 tokens, full reasoning), a reply can take several minutes, and the 2-minute request timeout cuts it off. Raise the timeout. This order also tried the work list's idea of schema-constrained output (`response_format: json_schema`) and measured it; it is not adopted.
 
-Context to read first (exact paths only): `secpipe-llm-openai/src/main/java/ca/carleton/secpipe/llm/openai/OpenAiChatClient.java`; `secpipe-contracts/src/main/resources/schemas/agent/_common.schema.json`; `secpipe-contracts/src/main/resources/schemas/agent/disprover-result.schema.json`.
+Context to read first (exact paths only): `secpipe-llm-openai/src/main/java/ca/carleton/secpipe/llm/openai/OpenAiChatClient.java`.
 
-Files you own (create/modify — nothing else): `secpipe-llm-openai/src/main/java/ca/carleton/secpipe/llm/openai/OpenAiChatClient.java`, `secpipe-llm-openai/src/main/java/ca/carleton/secpipe/llm/openai/StructuredOutput.java` (new), `secpipe-llm-openai/src/test/java/ca/carleton/secpipe/llm/openai/StructuredOutputTest.java` (new), `secpipe-llm-openai/src/test/java/ca/carleton/secpipe/llm/openai/OpenAiProvidersTest.java`, `docs/work-orders/WO-L.12.md` (this file).
+Files you own (create/modify — nothing else): `secpipe-llm-openai/src/main/java/ca/carleton/secpipe/llm/openai/OpenAiChatClient.java`, `docs/work-orders/WO-L.12.md` (this file).
 
-Files you may read but not modify: everything else; `secpipe-contracts/**` (schemas are read from the classpath, unchanged).
+Files you may read but not modify: everything else.
 
-Interfaces consumed: `LlmClient.Request.jsonSchemaId`   Interfaces produced: none (request body only).
+Interfaces consumed: none   Interfaces produced: none.
 
 Implementation notes:
-- `StructuredOutput` loads `schemas/<jsonSchemaId>`, inlines every `_common.schema.json#/$defs/x` and `#/$defs/x` reference, drops `$schema`/`$id`/`$defs`, and sends `{"type":"json_schema","json_schema":{"name":"disprover_result","strict":true,"schema":...}}`. Unknown ids keep `json_object`. The official `openai` provider keeps `json_object` (its strict mode rejects our conditionals).
-- Replies are still validated by `AgentOutputCodec`, unchanged, and never repaired. Grammar-constrained decoding cannot enforce the schema's `if/then` verdict rules; WO-G.15's prompt lists those fields.
-- Reasoning is left on (owner decision 2026-12-09: do not lower model quality; raise the caps instead). `REQUEST_TIMEOUT` 2 → 10 minutes.
-- Evidence (sqli-fixable, qwen4 via OpenRouter): before, 3 of 3 disprover replies discarded; after this order plus WO-G.15, the disprover answers validly on the first call.
+- `REQUEST_TIMEOUT` 2 → 10 minutes.
+- Measurement (2026-12-09, `qwen/qwen4-35b-a3b` on OpenRouter, the real disprover prompt with WO-G.15's field list, temperature 0, ten direct calls recording the `provider` field):
+  - `json_schema` (strict, the agent's schema with `_common` refs inlined): provider Alibaba 2 of 2 full, correct answers; provider Makora 4 of 4 filler (`"description": "d"`, wrong field sets). One fixture scan hit Makora three times and dropped the candidate.
+  - `json_object`: 4 of 4 full answers with exactly the right fields (Makora 1, PrimeIntellect 3).
+  - Conclusion: the prompt's field list fixes the field errors; the schema constraint adds a provider-dependent failure that can pass validation with empty content. `response_format` stays `json_object`. The `StructuredOutput` class written for the experiment is removed.
+- Reasoning stays on (owner decision 2026-12-09).
 
-Tests to write: every agent schema inlines to a self-contained object; the disprover format has the right name and inlined `_common` definitions; unknown ids give no format; WireMock: openai-compatible sends `json_schema`, official OpenAI sends `json_object`.
+Tests to write: none (a constant; existing WireMock tests cover the request body).
 
 Acceptance criteria (all must pass):
 - [ ] `./mvnw -q -B -pl secpipe-llm-openai install` → exit 0
 - [ ] `python3 -B scripts/check-plan.py` → `errors=0`
 - [ ] `./mvnw -q -B verify` → exit 0
 
-Out of scope: a reasoning on/off option (owner declined); prompt changes (WO-G.15).
+Out of scope: pinning OpenRouter providers (an account setting, or a contract order for a request option).
 
-Handoff note for next agent: test generation on qwen4 still produces invalid tests; see the PR.
+Handoff note for next agent: if schema-constrained output is tried again, test it per provider and check the content, not only schema validity.
