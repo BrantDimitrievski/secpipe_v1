@@ -178,7 +178,8 @@ public final class DockerCli {
     }
 
     private static Outcome runProcess(Invocation inv) throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(inv.argv());
+        ProcessBuilder pb = new ProcessBuilder(WINDOWS ? inv.argv().stream().map(DockerCli::windowsArg).toList()
+                : inv.argv());
         pb.environment().putAll(inv.extraEnv());
         inv.stdin().ifPresent(p -> pb.redirectInput(p.toFile()));
         inv.stdout().ifPresent(p -> pb.redirectOutput(p.toFile()));
@@ -198,6 +199,31 @@ public final class DockerCli {
         out.join(2000);
         err.join(2000);
         return new Outcome(done ? process.exitValue() : -1, !done, out.text(), err.text());
+    }
+
+    private static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
+
+    /**
+     * {@code arg} quoted for a Windows command line (the rules {@code CommandLineToArgvW} and the C runtime parse).
+     * On Windows, {@link ProcessBuilder} joins argv into one command line and does not escape embedded quotes, so a
+     * {@code sh -c} script with quotes or newlines arrived cut short and every sandbox control probe failed.
+     */
+    static String windowsArg(String arg) {
+        if (!arg.isEmpty() && arg.chars().noneMatch(c -> c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '"')) {
+            return arg;
+        }
+        StringBuilder sb = new StringBuilder("\"");
+        int backslashes = 0;
+        for (char c : arg.toCharArray()) {
+            if (c == '\\') {
+                backslashes++;
+                continue;
+            }
+            // backslashes are literal unless they precede a quote; then each is doubled and the quote escaped
+            sb.append("\\".repeat(c == '"' ? backslashes * 2 + 1 : backslashes)).append(c);
+            backslashes = 0;
+        }
+        return sb.append("\\".repeat(backslashes * 2)).append('"').toString();
     }
 
     private static final class Tail extends Thread {
