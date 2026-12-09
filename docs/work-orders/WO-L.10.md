@@ -17,6 +17,7 @@ Interfaces consumed: `OpenAiCompatibleProviderFactory`, the eval scripts' `check
 
 Implementation notes:
 - `load_env_file` reads `NAME=VALUE` lines (comments, blank lines, CRLF, `export ` and surrounding quotes allowed), exports them for the Java process, never prints a value, lets variables already set in the environment win, and refuses (exit 2, `hint:`) when `git ls-files` shows `.env` is tracked or a line is not `NAME=VALUE` (the line itself is not echoed).
+- `openai-compatible` probe: a non-loopback base URL (e.g. OpenRouter) with no key fails the probe with a hint, instead of running keyless and scoring like AI-off (review finding 2026-12-09). Loopback servers (Ollama, vLLM) still need no key.
 - `OpenAiCompatibleSupport.key` takes a list of provider variables: `openai-compatible` reads `OPENAI_API_KEY` then `OPENROUTER_API_KEY`; the official `openai` provider never sends an OpenRouter key to api.openai.com.
 - Leak checks confirmed in code: a root `.env` is denied by `**/*.env` (`ProjectProfiler.addGlob` also adds the root form); sandbox specs pass only `EnvAllowlist.DEFAULT` names (`LANG`, `LC_ALL`, `TZ`, `MAVEN_OPTS`, `MAVEN_ARGS`) and `DockerSandboxRunner` refuses any other; `Redactor` scrubs any `*_KEY` variable, so `OPENROUTER_API_KEY` is covered.
 
