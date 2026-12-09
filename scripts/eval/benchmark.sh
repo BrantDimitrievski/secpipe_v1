@@ -118,9 +118,14 @@ if [ ! -f "$REPO_ROOT/secpipe-cli/target/secpipe.jar" ] || [ ! -f "$REPO_ROOT/se
 fi
 
 # 4. scan, then score
-# Start from an empty scan folder so the scorecard can never read a previous run's findings or metadata.
+# Start from an empty scan folder so the scorecard can never read a previous run's findings or metadata. The
+# disprover's per-candidate resume file is the one thing kept, so a crashed run does not pay for its calls twice.
+RESUME="$OUT/scan/.work/disprover-results.jsonl"
+KEPT="$OUT/disprover-results.jsonl.kept"
+if [ -f "$RESUME" ]; then mv "$RESUME" "$KEPT"; fi
 rm -rf "$OUT/scan" "$OUT/scorecard.json" "$OUT/scorecard.md" "$OUT/per-case.csv"
 mkdir -p "$OUT"
+if [ -f "$KEPT" ]; then mkdir -p "$OUT/scan/.work"; mv "$KEPT" "$RESUME"; fi
 "${SCAN_CMD[@]}"
 # A partial scan would score like a finished one, so refuse it.
 META="$OUT/scan/run-metadata.json"
