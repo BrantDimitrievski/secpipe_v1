@@ -191,6 +191,27 @@ class OpenAiProvidersTest {
     }
 
     @Test
+    void compatibleReadsOpenRouterKeyAfterOpenAiKey() throws Exception {
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withBody(fixture("chat-ok.json"))));
+
+        compatible(Map.of("OPENROUTER_API_KEY", "sk-or-key-0000000000001")).complete("m", REQUEST);
+        compatible(Map.of("OPENAI_API_KEY", KEY, "OPENROUTER_API_KEY", "sk-or-key-0000000000001"))
+                .complete("m", REQUEST);
+
+        wm.verify(1, postRequestedFor(urlEqualTo(PATH))
+                .withHeader("Authorization", equalTo("Bearer sk-or-key-0000000000001")));
+        wm.verify(1, postRequestedFor(urlEqualTo(PATH)).withHeader("Authorization", equalTo("Bearer " + KEY)));
+    }
+
+    @Test
+    void officialOpenAiNeverSendsAnOpenRouterKey() {
+        wm.resetAll();
+        assertThatThrownBy(() -> openai(Map.of("OPENROUTER_API_KEY", "sk-or-key-0000000000001")).complete("m", REQUEST))
+                .isInstanceOfSatisfying(ProviderStatusException.class, e -> assertThat(e.status()).isEqualTo(401));
+        assertThat(wm.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
     void probesReportMissingKeyOrBaseUrlWithHints() {
         SecPipeConfig noUrl = config(ProviderMode.OPENAI_COMPATIBLE, Optional.empty());
         assertThat(new OpenAiCompatibleProviderFactory().probe(noUrl, Map.of()))

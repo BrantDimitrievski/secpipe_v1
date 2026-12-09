@@ -4,7 +4,7 @@
 #
 # usage: bash scripts/eval/benchmark.sh [--no-ai] [--provider P] [--out DIR] [--dry-run]
 #   --no-ai       scan with --no-ai (no LLM calls)
-#   --provider P  scan with --llm-provider P (needs the API key in the environment, never a flag)
+#   --provider P  scan with --llm-provider P (the API key comes from the environment or <repo>/.env, never a flag)
 #   --out DIR     output directory (default: ./secpipe-eval-out/benchmark)
 #   --dry-run     print the plan (pinned commit, scan command, deny-path) and change nothing
 set -euo pipefail
@@ -39,6 +39,9 @@ while [ $# -gt 0 ]; do
 done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/eval/env-file.sh
+. "$REPO_ROOT/scripts/eval/env-file.sh"
+load_env_file
 SCAN_CMD=(java -jar "$REPO_ROOT/secpipe-cli/target/secpipe.jar" scan "$BENCH_DIR"
   "${AI_FLAGS[@]}" --fail-on none --deny-path "$DENY_GLOB" --format "json,sarif" -o "$OUT/scan")
 SCORE_CMD=(java -cp "$REPO_ROOT/secpipe-eval/target/secpipe-eval.jar" ca.carleton.secpipe.eval.benchmark.BenchmarkScorecard

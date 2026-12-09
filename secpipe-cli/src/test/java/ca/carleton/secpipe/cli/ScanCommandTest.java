@@ -141,6 +141,7 @@ class ScanCommandTest {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.environment().clear();
         pb.environment().put("PATH", System.getenv("PATH"));
+        pb.environment().put("SECPIPE_NO_ENV_FILE", "1"); // a developer's own .env must not change these results
         pb.environment().putAll(env);
         Path o = Files.createTempFile(tmp, "smoke", ".out");
         Path e = Files.createTempFile(tmp, "smoke", ".err");

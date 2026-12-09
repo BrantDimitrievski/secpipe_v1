@@ -70,6 +70,21 @@ the `openai-compatible` route above.
 
 The API key is read **only from the environment**, never from a flag or config file: `SECPIPE_API_KEY`, or one of
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SECPIPE_LLM_KEY`.
+`openai-compatible` also reads `OPENROUTER_API_KEY`.
+
+### Keep the key in an env file
+
+The scripts under `scripts/eval/` (`smoke.sh`, `benchmark.sh`, `remediation.sh`) load `<repo>/.env` before they
+start `secpipe`, so the key never has to be typed into a shell or a flag:
+
+1. `cp .env.example .env` in the repository root.
+2. Put the key after `SECPIPE_API_KEY=` (or `OPENROUTER_API_KEY=` for OpenRouter). Lines are `NAME=VALUE`;
+   `#` comments, blank lines, `export` and surrounding quotes are allowed.
+3. Run `bash scripts/eval/smoke.sh --check-env ...` to confirm the key is found. Values are never printed.
+
+`.env` is in `.gitignore`. A script refuses to run if `git ls-files` shows `.env` is tracked; if that happens,
+untrack it and revoke the key. Variables already set in the environment take precedence over `.env`. `secpipe`
+itself never reads `.env`, and a target project's own `.env` files are always excluded from scans.
 
 ```bash
 export ANTHROPIC_API_KEY=...        # your key

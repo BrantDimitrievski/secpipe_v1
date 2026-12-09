@@ -10,7 +10,8 @@
 #   --llm-base-url U  --llm-base-url value (required for openai-compatible, optional for openai)
 #   --check-env    run only the argument and API-key checks for the chosen provider, then exit 0 (ok) or 2; needs no
 #                  Docker, jar or network. Keys: anthropic = SECPIPE_API_KEY | ANTHROPIC_API_KEY | SECPIPE_LLM_KEY;
-#                  openai, openai-compatible = SECPIPE_API_KEY | OPENAI_API_KEY | SECPIPE_LLM_KEY; none needs no
+#                  openai = SECPIPE_API_KEY | OPENAI_API_KEY | SECPIPE_LLM_KEY; openai-compatible also takes
+#                  OPENROUTER_API_KEY; keys may live in <repo>/.env (untracked, see .env.example); none needs no
 #                  key; ollama is not built (use openai-compatible); fake needs SECPIPE_ALLOW_FAKE_LLM=1 and
 #                  SECPIPE_FAKE_LLM_DIR
 #   --out DIR      per-app scan output (default: ./secpipe-eval-out/remediation/<app>/)
@@ -57,25 +58,31 @@ while [ $# -gt 0 ]; do
       shift
       while [ $# -gt 0 ] && [[ "$1" != --* ]]; do FROM+=("$1"); shift; done
       [ ${#FROM[@]} -gt 0 ] || die "--from needs at least one findings.json" "bash scripts/eval/remediation.sh --from out/app/findings.json" ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1" "usage: bash scripts/eval/remediation.sh [--provider P] [--model ID] [--llm-base-url URL] [--out DIR] [--dry-run] [--check-env] | --from FILE..." ;;
   esac
 done
+
+# shellcheck source=scripts/eval/env-file.sh
+. "$REPO_ROOT/scripts/eval/env-file.sh"
+load_env_file
 
 # Checks that the chosen provider can run; prints variable names only, never a value.
 check_env() {
   case "$PROVIDER" in
     anthropic)
       [ -n "${SECPIPE_API_KEY:-}${ANTHROPIC_API_KEY:-}${SECPIPE_LLM_KEY:-}" ] \
-        || die "no API key for provider anthropic in the environment" \
-               "export SECPIPE_API_KEY, ANTHROPIC_API_KEY or SECPIPE_LLM_KEY; never pass it as a flag" ;;
-    openai|openai-compatible)
+        || die "no API key for provider anthropic in the environment or .env" \
+               "set SECPIPE_API_KEY, ANTHROPIC_API_KEY or SECPIPE_LLM_KEY in .env (see .env.example); never pass it as a flag" ;;
+    openai)
       [ -n "${SECPIPE_API_KEY:-}${OPENAI_API_KEY:-}${SECPIPE_LLM_KEY:-}" ] \
-        || die "no API key for provider $PROVIDER in the environment" \
-               "export SECPIPE_API_KEY, OPENAI_API_KEY or SECPIPE_LLM_KEY; never pass it as a flag"
-      if [ "$PROVIDER" = "openai-compatible" ] && [ -z "$BASE_URL" ]; then
-        die "provider openai-compatible needs a base URL" "pass --llm-base-url URL"
-      fi ;;
+        || die "no API key for provider openai in the environment or .env" \
+               "set SECPIPE_API_KEY, OPENAI_API_KEY or SECPIPE_LLM_KEY in .env (see .env.example); never pass it as a flag" ;;
+    openai-compatible)
+      [ -n "${SECPIPE_API_KEY:-}${OPENAI_API_KEY:-}${OPENROUTER_API_KEY:-}${SECPIPE_LLM_KEY:-}" ] \
+        || die "no API key for provider openai-compatible in the environment or .env" \
+               "set SECPIPE_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or SECPIPE_LLM_KEY in .env (see .env.example); never pass it as a flag"
+      [ -n "$BASE_URL" ] || die "provider openai-compatible needs a base URL" "pass --llm-base-url URL" ;;
     ollama)
       die "provider ollama is not built" \
           "use --provider openai-compatible --llm-base-url http://localhost:11434/v1 --model <name>" ;;

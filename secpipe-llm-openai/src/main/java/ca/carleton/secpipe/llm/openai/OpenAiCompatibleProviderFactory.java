@@ -5,6 +5,7 @@ import ca.carleton.secpipe.contracts.config.ProviderMode;
 import ca.carleton.secpipe.contracts.config.SecPipeConfig;
 import ca.carleton.secpipe.contracts.spi.LlmProviderFactory;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -32,6 +33,7 @@ public final class OpenAiCompatibleProviderFactory implements LlmProviderFactory
 
     @Override
     public ProviderClient create(SecPipeConfig config, Map<String, String> env) {
-        return new OpenAiChatClient(config.llmBaseUrl().orElseThrow(), env, "OPENAI_API_KEY", false, false);
+        return new OpenAiChatClient(config.llmBaseUrl().orElseThrow(), env,
+                List.of("OPENAI_API_KEY", "OPENROUTER_API_KEY"), false, false);
     }
 }

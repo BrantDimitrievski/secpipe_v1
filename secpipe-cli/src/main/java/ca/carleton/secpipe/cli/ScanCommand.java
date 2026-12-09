@@ -53,7 +53,7 @@ final class ScanCommand implements Callable<Integer> {
             description = "none|anthropic|openai|openai-compatible (default none); 'ollama' is accepted by the "
                     + "parser but not built (use openai-compatible with --llm-base-url http://localhost:11434/v1). "
                     + "The API key is read only from SECPIPE_API_KEY (or ANTHROPIC_API_KEY, OPENAI_API_KEY, "
-                    + "SECPIPE_LLM_KEY).")
+                    + "SECPIPE_LLM_KEY; openai-compatible also OPENROUTER_API_KEY).")
     private String llmProvider;
     @Option(names = "--model", paramLabel = "ID") private String model;
     @Option(names = "--model-for", paramLabel = "ROLE=ID") private List<String> modelFor;
