@@ -242,6 +242,9 @@ public final class RunMetadataCodec {
         out.longValue("input_tokens", u.inputTokens());
         out.longValue("output_tokens", u.outputTokens());
         out.optDouble("estimated_cost_usd", u.estimatedCostUsd());
+        if (u.failedCalls() > 0) {
+            out.integer("failed_calls", u.failedCalls()); // written only when non-zero, so older files stay byte-equal
+        }
         return out.node();
     }
 
@@ -249,7 +252,7 @@ public final class RunMetadataCodec {
         In in = new In(node, path);
         Usage u = new Usage(in.enumValue("role", AgentRole.class), in.integer("calls"), in.integer("retries"),
                 in.intOrZero("discarded_outputs"), in.longValue("input_tokens"), in.longValue("output_tokens"),
-                in.optDouble("estimated_cost_usd"));
+                in.optDouble("estimated_cost_usd"), in.intOrZero("failed_calls"));
         in.done();
         return u;
     }

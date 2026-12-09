@@ -24,6 +24,7 @@ public final class UsageLedger {
         int calls;
         int retries;
         int discarded;
+        int failed;
         long in;
         long out;
     }
@@ -55,6 +56,7 @@ public final class UsageLedger {
 
     public synchronized void recordFailure(AgentRole role, String modelId, int attempt, Outcome outcome,
                                            String error) {
+        counters.computeIfAbsent(role, r -> new Counters()).failed++;
         attempts.add(new Attempt(role, modelId, attempt, outcome, Optional.of(redactor.redact(error))));
     }
 
@@ -67,7 +69,7 @@ public final class UsageLedger {
     public synchronized List<RunMetadata.Usage> snapshot() {
         List<RunMetadata.Usage> out = new ArrayList<>();
         counters.forEach((role, c) -> out.add(
-                new RunMetadata.Usage(role, c.calls, c.retries, c.discarded, c.in, c.out, Optional.empty())));
+                new RunMetadata.Usage(role, c.calls, c.retries, c.discarded, c.in, c.out, Optional.empty(), c.failed)));
         return List.copyOf(out);
     }
 

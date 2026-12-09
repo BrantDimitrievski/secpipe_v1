@@ -21,6 +21,11 @@ public interface SecPipeLlmClient extends LlmClient {
 
     UsageLedger usage();
 
+    @Override
+    default void recordDiscardedOutput(AgentRole role) {
+        usage().recordDiscardedOutput(role);
+    }
+
     /** The model info to report for {@code modelId}, which served {@code role}. Routing clients know the tier. */
     default ModelInfo modelUsed(AgentRole role, String modelId) {
         ModelInfo declared = modelFor(role);

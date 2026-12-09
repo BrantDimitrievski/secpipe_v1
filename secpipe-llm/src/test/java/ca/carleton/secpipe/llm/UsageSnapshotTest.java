@@ -38,6 +38,19 @@ class UsageSnapshotTest {
     }
 
     @Test
+    void failedAttemptsAndDiscardedOutputsAreCountedPerRole() throws Exception {
+        FakeLlmClient fake = FakeLlmClient.fromDir(fixtures());
+        fake.complete(AgentRole.HUNTER, request("hunter.v1", "a"));
+        fake.recordDiscardedOutput(AgentRole.HUNTER);
+        fake.usage().recordFailure(AgentRole.HUNTER, "fake-hunter", 2, UsageLedger.Outcome.FATAL_ERROR, "boom");
+
+        RunMetadata.Usage u = fake.usageSnapshot().usage().get(0);
+
+        assertEquals(1, u.discardedOutputs());
+        assertEquals(1, u.failedCalls());
+    }
+
+    @Test
     void fakeClientReportsBothRolesSortedWithCallCountsAndTokenSums() throws Exception {
         FakeLlmClient fake = FakeLlmClient.fromDir(fixtures());
         fake.complete(AgentRole.HUNTER, request("hunter.v1", "a"));
