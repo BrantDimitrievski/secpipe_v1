@@ -75,6 +75,22 @@ public final class SuiteBaseline {
     public static final String PURPOSE_PREFIX = "project tests";
     public static final String BASELINE_PURPOSE = PURPOSE_PREFIX + " (baseline)";
     static final String JUNIT_CONSOLE = "/opt/junit/junit-platform-console-standalone.jar";
+
+    /**
+     * Shell lines that compile the generated tests ({@code src/test/java/secpipe/generated/**}) with {@code javac}
+     * against the project's classes, its test-scope dependencies and the image's own JUnit jar (WO-G.22). Going
+     * through the project's {@code test-compile} needed the project itself to declare JUnit 5: a project on JUnit 4,
+     * TestNG or no tests could never have a finding confirmed. Errors are printed in Maven's {@code [ERROR]} form.
+     */
+    public static final String COMPILE_GENERATED = "mkdir -p target/test-classes\n"
+            + "if [ -d src/test/java/secpipe/generated ]; then\n"
+            + "  find src/test/java/secpipe/generated -name '*.java' | sort > target/secpipe-generated.txt\n"
+            + "  javac -nowarn -d target/test-classes -cp \"target/classes:$(cat target/secpipe-cp.txt):"
+            + JUNIT_CONSOLE + "\" @target/secpipe-generated.txt"
+            + " > target/secpipe-javac.txt 2>&1 || { sed 's/^/[ERROR] /' target/secpipe-javac.txt;"
+            + " echo '[ERROR] COMPILATION ERROR :'; exit 90; }\n"
+            + "fi\n";
+
     /** Surefire's default includes ({@code Test*}, {@code *Test}, {@code *Tests}, {@code *TestCase}). */
     static final String INCLUDE_CLASSNAME = "^(.*[.$])?(Test[^.$]*|[^.$]*Tests?|[^.$]*TestCase)$";
 
