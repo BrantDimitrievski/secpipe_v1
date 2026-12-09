@@ -60,6 +60,6 @@ Test dependencies available on the test classpath:
 
 Source slices (the sink method and the classes on the trace):
 {{snippets}}
-Return `fingerprint` exactly as given, the list of `target_symbols` the test calls, the `payloads` it uses, the
+{{prior_rejections}}Return `fingerprint` exactly as given, the list of `target_symbols` the test calls, the `payloads` it uses, the
 `expected_failure` (the exact text of the vulnerability assertion's message, which the test reports while the code
 is vulnerable), and a short `rationale`.

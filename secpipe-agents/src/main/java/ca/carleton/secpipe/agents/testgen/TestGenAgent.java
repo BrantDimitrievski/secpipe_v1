@@ -12,6 +12,7 @@ import ca.carleton.secpipe.contracts.spi.Agent;
 import ca.carleton.secpipe.contracts.spi.LlmClient;
 import ca.carleton.secpipe.contracts.spi.SourceIndex;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -99,6 +100,9 @@ public final class TestGenAgent implements Agent<TestGenInput, TestGenResult> {
         vars.put("payloads", bullets(input.payloads(), "(none bundled for this family; choose one)"));
         vars.put("test_dependencies", bullets(input.testDependencies(), "(JUnit 5 only)"));
         vars.put("snippets", snippets.length() == 0 ? "(no slices available)\n" : snippets.toString());
+        vars.put("prior_rejections", input.priorRejections().isEmpty() ? ""
+                : "Earlier generators' tests for this record were thrown away. Do not repeat these mistakes:\n"
+                + bullets(input.priorRejections(), ""));
         return new LlmClient.Request(system, fill(userSection, vars), SCHEMA_ID, MAX_OUTPUT_TOKENS, TEMPERATURE,
                 TEMPLATE_ID);
     }
@@ -121,16 +125,20 @@ public final class TestGenAgent implements Agent<TestGenInput, TestGenResult> {
         Objects.requireNonNull(listener, "listener");
         int attempts = 0;
         String lastReason = "";
+        // Each attempt is still a fresh agent and a rejected answer is still thrown away whole; the next agent is
+        // only told why (WO-G.16), in fixed wording, so it does not repeat the mistake.
+        Set<String> rejections = new LinkedHashSet<>(input.priorRejections());
         while (attempts < AgentRunner.MAX_ATTEMPTS) {
-            AgentOutcome<TestGenResult> outcome = runner.run(this, input, grounding,
-                    AgentRunner.MAX_ATTEMPTS - attempts);
+            AgentOutcome<TestGenResult> outcome = runner.run(this,
+                    input.withPriorRejections(List.copyOf(rejections)), grounding, 1);
             attempts += outcome.attempts();
             switch (outcome) {
                 case AgentOutcome.Unavailable<TestGenResult> u -> {
                     return new AgentOutcome.Unavailable<>(u.reason(), attempts);
                 }
                 case AgentOutcome.Dropped<TestGenResult> d -> {
-                    return new AgentOutcome.Dropped<>(dropReason(d.reason()), attempts);
+                    lastReason = d.reason();
+                    rejections.add(MALFORMED_HINT);
                 }
                 case AgentOutcome.Ok<TestGenResult> ok -> {
                     List<GeneratedTestChecker.Violation> violations = GeneratedTestChecker.check(ok.value());
@@ -139,6 +147,7 @@ public final class TestGenAgent implements Agent<TestGenInput, TestGenResult> {
                     }
                     lastReason = "generated test rejected: " + violations.stream().map(Object::toString)
                             .collect(Collectors.joining("; "));
+                    violations.forEach(v -> rejections.add(hint(v.rule())));
                     listener.discarded(role(), ok.agentId(), attempts, lastReason);
                 }
             }
@@ -149,6 +158,33 @@ public final class TestGenAgent implements Agent<TestGenInput, TestGenResult> {
     /** Lower-case hex SHA-256 of the prompt template (for {@code ai.prompts_hash}). */
     public static String promptSha256() {
         return DefaultPromptRenderer.sha256(TEMPLATE_ID);
+    }
+
+    static final String MALFORMED_HINT = "the reply was not one complete, schema-valid JSON object (often a `source` "
+            + "string that was cut off or badly escaped): keep the test short, escape every quote, backslash and "
+            + "newline inside `source`, and send every required field";
+
+    /** Fixed guidance for one checker rule; never contains text from the rejected test. */
+    static String hint(GeneratedTestChecker.Rule rule) {
+        return switch (rule) {
+            case PARSE_ERROR -> "`source` did not parse as Java: it must be one complete compilable class with real "
+                    + "line breaks (escaped as \\n in the JSON string), no markdown and no commentary";
+            case PACKAGE -> "`source` must start with a `package secpipe.generated;` declaration";
+            case DECLARATION_MISMATCH -> "`package_name` and `class_name` must be exactly the package and the "
+                    + "top-level class declared in `source`";
+            case JUNIT5 -> "`source` needs at least one org.junit.jupiter.api.Test method and no JUnit 4 imports";
+            case TOO_LONG -> "`source` was longer than " + GeneratedTestChecker.MAX_LINES + " lines: write a "
+                    + "smaller test with one focused stub";
+            case NETWORK -> "the test used a network API, which is forbidden";
+            case FILESYSTEM -> "the test opened a file outside a JUnit @TempDir, which is forbidden";
+            case SECPIPE_REFLECTION -> "the test referred to SecPipe's own classes, which is forbidden";
+            case SYSTEM_EXIT -> "the test called System.exit or Runtime.halt, which is forbidden";
+            case PROCESS -> "the test started a process, which is forbidden: record the command with a fake";
+            case SLEEP -> "the test slept, which is forbidden";
+            case SETUP_CHECK -> "a setup check was written as an assertion: only the vulnerability assertion may "
+                    + "use Assertions.assert*, with a message containing `expected_failure` verbatim; every other "
+                    + "check must be Assumptions.assumeTrue/assumeFalse";
+        };
     }
 
     private static String dropReason(String last) {

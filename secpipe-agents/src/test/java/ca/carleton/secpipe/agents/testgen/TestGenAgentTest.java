@@ -127,6 +127,28 @@ class TestGenAgentTest {
     }
 
     @Test
+    void theNextFreshAgentIsToldWhyTheLastTestWasRejectedInFixedWords() {
+        FakeLlmClient llm = fake();
+        generate(llm, "code:CWE-89:00000000000000000000a002", new Recorder());
+
+        String first = llm.calls().get(0).request().userPrompt();
+        String second = llm.calls().get(1).request().userPrompt();
+        assertThat(first).doesNotContain("thrown away");
+        assertThat(second).contains("Earlier generators' tests for this record were thrown away")
+                .contains("- " + TestGenAgent.hint(GeneratedTestChecker.Rule.NETWORK))
+                .as("only the fixed hint is passed on, never text from the rejected test").doesNotContain("java.net");
+    }
+
+    @Test
+    void aMalformedReplyIsRetriedWithTheEscapingHint() {
+        FakeLlmClient llm = fake();
+        generate(llm, "code:CWE-89:00000000000000000000a004", new Recorder());
+
+        assertThat(llm.calls()).hasSize(AgentRunner.MAX_ATTEMPTS);
+        assertThat(llm.calls().get(1).request().userPrompt()).contains(TestGenAgent.MALFORMED_HINT);
+    }
+
+    @Test
     void alwaysForbiddenTestIsDroppedAfterMaxAttempts() {
         FakeLlmClient llm = fake();
         Recorder rec = new Recorder();
