@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+body { font-family: system-ui, Arial, sans-serif; margin: 0 auto; max-width: 1000px; padding: 24px; color: #1d1d1f; }
+h1 { margin: 0 0 8px; }
+h2 { border-bottom: 1px solid #ddd; padding-bottom: 4px; margin-top: 32px; }
+code, pre { font-family: Menlo, Consolas, monospace; font-size: 13px; }
+pre { background: #f5f5f7; padding: 12px; overflow-x: auto; }
+table { border-collapse: collapse; margin: 8px 0; }
+th, td { border: 1px solid #ccc; padding: 4px 10px; text-align: left; vertical-align: top; }
+th { background: #f0f0f2; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.meta dt { font-weight: bold; }
+.meta dd { margin: 0; }
+.banner { background: #fff4e5; border: 1px solid #f0a000; padding: 10px; margin: 16px 0; }
+.cards { display: flex; gap: 12px; margin: 12px 0; }
+.card { border: 1px solid #ccc; border-radius: 6px; padding: 10px 16px; min-width: 120px; }
+.card .n { display: block; font-size: 28px; font-weight: bold; }
+.card.confirmed .n { color: #c62828; }
+.card.needs .n { color: #b26a00; }
+.card.rejected .n { color: #666; }
+.filters { margin: 24px 0 0; display: flex; gap: 8px; }
+.filters input { flex: 1; padding: 6px; }
+.finding { border: 1px solid #ddd; border-radius: 6px; padding: 8px 12px; margin: 10px 0; }
+.finding summary { cursor: pointer; font-weight: bold; }
+.sev { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 12px; color: #fff; background: #777; }
+.sev.critical { background: #8e0000; }
+.sev.high { background: #c62828; }
+.sev.medium { background: #ef6c00; }
+.sev.low { background: #1565c0; }
+.small, .hint { color: #666; font-size: 13px; }
+.empty { font-style: italic; }
+</style>
+</head>
+<body>
+{{BODY}}
+<script>
+(function () {
+  var search = document.getElementById('search');
+  var verdict = document.getElementById('verdict');
+  function apply() {
+    var q = search.value.toLowerCase();
+    var v = verdict.value;
+    document.querySelectorAll('.finding').forEach(function (el) {
+      var ok = (!v || el.dataset.verdict === v) && (!q || el.textContent.toLowerCase().indexOf(q) >= 0);
+      el.style.display = ok ? '' : 'none';
+    });
+  }
+  search.addEventListener('input', apply);
+  verdict.addEventListener('change', apply);
+})();
+</script>
+</body>
+</html>
