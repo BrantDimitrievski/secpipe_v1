@@ -1,5 +1,6 @@
 package ca.carleton.secpipe.agents.evidence;
 
+import ca.carleton.secpipe.agents.remediation.SuiteBaseline;
 import ca.carleton.secpipe.contracts.agent.AgentOutputs.TestGenResult;
 import ca.carleton.secpipe.contracts.spi.SandboxRunner;
 import ca.carleton.secpipe.contracts.spi.SandboxRunner.Control;
@@ -90,11 +91,12 @@ final class RegressionTestRun {
         return "src/test/java/" + test.packageName().replace('.', '/') + "/" + test.className() + ".java";
     }
 
-    /** The shell command run in the sandbox: offline test-compile and classpath, then the JUnit console. */
+    /** The shell command run in the sandbox: offline compile and classpath, the generated test, the JUnit console. */
     static List<String> command(String fqcn) {
-        String mvn = String.join(" ", MavenWorkspace.offlineCommand("test-compile", "dependency:build-classpath",
+        String mvn = String.join(" ", MavenWorkspace.offlineCommand("compile", "dependency:build-classpath",
                 "-Dmdep.outputFile=target/secpipe-cp.txt", "-Dmdep.includeScope=test"));
         String script = mvn + " || exit " + BUILD_FAILED_EXIT + "\n"
+                + SuiteBaseline.COMPILE_GENERATED
                 + "exec java -jar " + JUNIT_CONSOLE + " execute --disable-banner --details=none"
                 + " --class-path \"target/test-classes:target/classes:$(cat target/secpipe-cp.txt)\""
                 + " --select-class \"$1\" --reports-dir target/secpipe-junit\n";
@@ -249,10 +251,12 @@ final class RegressionTestRun {
         return s.length() > max ? s.substring(0, max) + "..." : s;
     }
 
-    /** The compiler's own messages (Maven prints them as {@code File.java:[line,col] text}), else the first error. */
+    private static final java.util.regex.Pattern JAVAC_LOCATION = java.util.regex.Pattern.compile("\\.java:\\[?\\d");
+
+    /** The compiler's messages ({@code File.java:[l,c] text} or {@code File.java:l: text}), else the first error. */
     private static Optional<String> firstError(String output) {
-        String javac = output.lines().filter(l -> l.contains("[ERROR]") && l.contains(".java:["))
-                .map(l -> l.substring(l.lastIndexOf('/', l.indexOf(".java:[")) + 1).strip()).distinct().limit(8)
+        String javac = output.lines().filter(l -> l.contains("[ERROR]") && JAVAC_LOCATION.matcher(l).find())
+                .map(l -> l.substring(l.lastIndexOf('/', l.indexOf(".java:")) + 1).strip()).distinct().limit(8)
                 .collect(Collectors.joining(" | "));
         if (!javac.isEmpty()) {
             return Optional.of(javac.length() > 1500 ? javac.substring(0, 1500) + "..." : javac);

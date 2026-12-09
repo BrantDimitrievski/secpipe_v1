@@ -118,7 +118,22 @@ class TestEvidenceRunClassifyTest {
     void commandRunsTheSelectedClassOfflineWithoutEditingThePom() {
         List<String> cmd = RegressionTestRun.command("secpipe.generated.ASecurityTest");
         assertThat(cmd.get(0)).isEqualTo("bash");
-        assertThat(cmd.get(2)).contains(" -o ").contains("test-compile").contains("--select-class \"$1\"");
+        assertThat(cmd.get(2)).contains(" -o ").contains(" compile ").contains("--select-class \"$1\"");
+        // WO-G.22: the generated test is compiled with javac against the image's own JUnit, so a target project
+        // that does not declare JUnit 5 can still have a finding confirmed
+        assertThat(cmd.get(2)).doesNotContain("test-compile")
+                .contains("javac -nowarn -d target/test-classes")
+                .contains(":/opt/junit/junit-platform-console-standalone.jar\" @target/secpipe-generated.txt")
+                .contains("src/test/java/secpipe/generated");
         assertThat(cmd.get(cmd.size() - 1)).isEqualTo("secpipe.generated.ASecurityTest");
+    }
+
+    @Test
+    void javacErrorsFromTheGeneratedTestAreACompileErrorWithTheCompilersLines() {
+        String out = "[ERROR] src/test/java/secpipe/generated/ASecurityTest.java:12: error: cannot find symbol\n"
+                + "[ERROR]   symbol: class Foo\n[ERROR] COMPILATION ERROR :\n";
+        var obs = classify(exit(RegressionTestRun.BUILD_FAILED_EXIT, false, out), Optional.empty());
+        assertThat(obs.kind()).isEqualTo(Kind.COMPILE_ERROR);
+        assertThat(obs.detail()).contains("ASecurityTest.java:12: error: cannot find symbol");
     }
 }

@@ -342,13 +342,14 @@ public final class AdequacyCheck {
                 throw new IllegalArgumentException("not a JaCoCo include pattern: " + inc);
             }
         }
-        String mvn = String.join(" ", MavenWorkspace.offlineCommand("test-compile", "dependency:build-classpath",
+        String mvn = String.join(" ", MavenWorkspace.offlineCommand("compile", "dependency:build-classpath",
                 "-Dmdep.outputFile=target/secpipe-cp.txt", "-Dmdep.includeScope=test"));
         StringBuilder select = new StringBuilder();
         for (int i = 1; i <= classes.size(); i++) {
             select.append(" --select-class \"$").append(i).append('"');
         }
         String script = mvn + " || exit " + SuiteBaseline.BUILD_FAILED_EXIT + "\n"
+                + SuiteBaseline.COMPILE_GENERATED
                 + "mkdir -p target/test-classes " + SuiteBaseline.REPORT_DIR + " target/secpipe-jacoco\n"
                 + "agent=\"\"\n"
                 + (includes.isEmpty() ? "" : "if [ -f " + AGENT + " ]; then agent=\"-javaagent:" + AGENT
