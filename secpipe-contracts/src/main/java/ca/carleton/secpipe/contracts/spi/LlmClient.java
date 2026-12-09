@@ -31,6 +31,13 @@ public interface LlmClient {
         return new RunMetadata.Ai(mode(), mode(), List.of(), List.of(), List.of(), 0, Optional.empty());
     }
 
+    /**
+     * Told by the agent runner each time it discards a reply as malformed or ungrounded (WO-CC.4), so the count can
+     * appear as {@code discarded_outputs} in the run metadata. The default ignores it.
+     */
+    default void recordDiscardedOutput(AgentRole role) {
+    }
+
     record ModelInfo(ProviderMode provider, String modelId, CapabilityTier tier) { }
 
     /** jsonSchemaId names a schema under schemas/agent/ for providers that support structured output. */

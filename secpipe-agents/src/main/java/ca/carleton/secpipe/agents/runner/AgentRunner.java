@@ -128,6 +128,7 @@ public final class AgentRunner {
                 reason = "ungrounded output: " + String.join("; ", problems);
             }
             lastReason = reason;
+            llm.recordDiscardedOutput(role);
             listener.discarded(role, agentId, attempt, reason);
         }
         return new AgentOutcome.Dropped<>("agent output invalid " + maxCalls + " times; last: " + lastReason,

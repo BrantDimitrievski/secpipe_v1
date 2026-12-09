@@ -133,6 +133,8 @@ class AgentRunnerTest {
         assertThat(((AgentOutcome.Dropped<HunterResult>) out).reason())
                 .startsWith("agent output invalid 3 times; last: malformed output:");
         assertThat(llm.calls()).hasSize(3);
+        assertThat(llm.usage().snapshot()).as("every discard reaches run-metadata discarded_outputs (WO-CC.4)")
+                .singleElement().extracting(u -> u.discardedOutputs()).isEqualTo(3);
         assertThat(listener.attempts).containsExactly(1, 2, 3);
     }
 

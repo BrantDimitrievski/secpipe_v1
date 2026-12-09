@@ -41,8 +41,14 @@ public record RunMetadata(
                          int sourceFiles, List<String> frameworks, Optional<String> gitCommit) { }
     public record Fallback(ProviderMode from, ProviderMode to, String reason) { }
     public record ModelAssignment(AgentRole role, ProviderMode provider, String model, CapabilityTier tier) { }
+    /** {@code failedCalls}: provider attempts that ended in an error (WO-CC.4); 0 when none. */
     public record Usage(AgentRole role, int calls, int retries, int discardedOutputs, long inputTokens, long outputTokens,
-                        Optional<Double> estimatedCostUsd) { }
+                        Optional<Double> estimatedCostUsd, int failedCalls) {
+        public Usage(AgentRole role, int calls, int retries, int discardedOutputs, long inputTokens, long outputTokens,
+                     Optional<Double> estimatedCostUsd) {
+            this(role, calls, retries, discardedOutputs, inputTokens, outputTokens, estimatedCostUsd, 0);
+        }
+    }
     public record Ai(ProviderMode requestedMode, ProviderMode effectiveMode, List<Fallback> fallbacks,
                      List<ModelAssignment> models, List<Usage> usage, int guardrailDowngrades, Optional<String> promptsHash) { }
     public record BudgetSnapshot(int maxAgentCalls, int used, Map<String, Integer> reserved, boolean exhausted,

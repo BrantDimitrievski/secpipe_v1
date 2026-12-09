@@ -81,6 +81,7 @@
               "calls": { "type": "integer", "minimum": 0 },
               "retries": { "type": "integer", "minimum": 0 },
               "discarded_outputs": { "type": "integer", "minimum": 0 },
+              "failed_calls": { "type": "integer", "minimum": 0 },
               "input_tokens": { "type": "integer", "minimum": 0 },
               "output_tokens": { "type": "integer", "minimum": 0 },
               "estimated_cost_usd": { "type": "number", "minimum": 0 }
