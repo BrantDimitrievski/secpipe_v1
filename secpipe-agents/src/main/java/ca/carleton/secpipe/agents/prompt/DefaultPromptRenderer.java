@@ -66,6 +66,9 @@ public final class DefaultPromptRenderer implements Agent.PromptRenderer {
         while (m.find()) {
             String name = m.group(1);
             String value = vars.get(name);
+            if (value == null && name.equals("schema") && vars.containsKey("schema_id")) {
+                value = SchemaText.of(vars.get("schema_id")); // the schema itself, not only its id (WO-G.17)
+            }
             if (value == null) {
                 throw new IllegalArgumentException("template " + templateId + " needs variable {{" + name + "}}");
             }
