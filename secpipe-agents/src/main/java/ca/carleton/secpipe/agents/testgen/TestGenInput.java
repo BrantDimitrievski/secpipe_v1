@@ -16,9 +16,11 @@ import java.util.Objects;
  * @param payloads         payload hints for the family (may be empty)
  * @param testDependencies test-classpath coordinates, e.g. {@code org.junit.jupiter:junit-jupiter:5.11.0}
  * @param snippets         source slices, sorted by path then first line, non-overlapping per file
+ * @param priorRejections  why earlier generators' tests for this survivor were thrown away (WO-G.16): fixed texts
+ *                         chosen by {@link TestGenAgent}, never model or repository text
  */
 public record TestGenInput(String family, DisproverResult draft, List<String> payloads, List<String> testDependencies,
-                           List<Snippet> snippets) {
+                           List<Snippet> snippets, List<String> priorRejections) {
 
     public TestGenInput {
         Objects.requireNonNull(family, "family");
@@ -26,6 +28,17 @@ public record TestGenInput(String family, DisproverResult draft, List<String> pa
         payloads = List.copyOf(payloads);
         testDependencies = List.copyOf(testDependencies);
         snippets = List.copyOf(snippets);
+        priorRejections = List.copyOf(priorRejections);
+    }
+
+    public TestGenInput(String family, DisproverResult draft, List<String> payloads, List<String> testDependencies,
+                        List<Snippet> snippets) {
+        this(family, draft, payloads, testDependencies, snippets, List.of());
+    }
+
+    /** This input with the reasons earlier attempts were rejected. */
+    public TestGenInput withPriorRejections(List<String> rejections) {
+        return new TestGenInput(family, draft, payloads, testDependencies, snippets, rejections);
     }
 
     public String fingerprint() {
