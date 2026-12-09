@@ -67,34 +67,6 @@ done
 . "$REPO_ROOT/scripts/eval/env-file.sh"
 load_env_file
 
-# Checks that the chosen provider can run; prints variable names only, never a value.
-check_env() {
-  case "$PROVIDER" in
-    anthropic)
-      [ -n "${SECPIPE_API_KEY:-}${ANTHROPIC_API_KEY:-}${SECPIPE_LLM_KEY:-}" ] \
-        || die "no API key for provider anthropic in the environment or .env" \
-               "set SECPIPE_API_KEY, ANTHROPIC_API_KEY or SECPIPE_LLM_KEY in .env (see .env.example); never pass it as a flag" ;;
-    openai)
-      [ -n "${SECPIPE_API_KEY:-}${OPENAI_API_KEY:-}${SECPIPE_LLM_KEY:-}" ] \
-        || die "no API key for provider openai in the environment or .env" \
-               "set SECPIPE_API_KEY, OPENAI_API_KEY or SECPIPE_LLM_KEY in .env (see .env.example); never pass it as a flag" ;;
-    openai-compatible)
-      [ -n "${SECPIPE_API_KEY:-}${OPENAI_API_KEY:-}${OPENROUTER_API_KEY:-}${SECPIPE_LLM_KEY:-}" ] \
-        || die "no API key for provider openai-compatible in the environment or .env" \
-               "set SECPIPE_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or SECPIPE_LLM_KEY in .env (see .env.example); never pass it as a flag"
-      [ -n "$BASE_URL" ] || die "provider openai-compatible needs a base URL" "pass --llm-base-url URL" ;;
-    ollama)
-      die "provider ollama is not built" \
-          "use --provider openai-compatible --llm-base-url http://localhost:11434/v1 --model <name>" ;;
-    none) ;;
-    fake)
-      [ "${SECPIPE_ALLOW_FAKE_LLM:-}" = "1" ] && [ -n "${SECPIPE_FAKE_LLM_DIR:-}" ] \
-        || die "provider fake needs SECPIPE_ALLOW_FAKE_LLM=1 and SECPIPE_FAKE_LLM_DIR" \
-               "export SECPIPE_ALLOW_FAKE_LLM=1 and SECPIPE_FAKE_LLM_DIR=<llm-fixtures dir>" ;;
-    *) die "unknown provider $PROVIDER" "use one of: anthropic, openai, openai-compatible, none, fake" ;;
-  esac
-}
-
 if [ "$CHECK_ENV" = 1 ]; then
   [ ${#FROM[@]} -gt 0 ] || check_env
   echo "check-env: ok (provider $PROVIDER)"
