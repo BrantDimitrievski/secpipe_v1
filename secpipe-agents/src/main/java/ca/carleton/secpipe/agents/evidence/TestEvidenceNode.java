@@ -75,6 +75,13 @@ public final class TestEvidenceNode implements PipelineNode {
             + "result is unknown";
     static final String REFUSED = "sandbox refused: required controls not enforceable: ";
     static final String BUDGET = "sandbox run budget exhausted (--max-sandbox-runs=";
+    static final String FEEDBACK_FILE = "target/secpipe-previous-test-output.txt";
+    static final String COMPILE_FEEDBACK = "an earlier generator's test did not compile in the sandbox; the "
+            + "compiler's messages are in the data block " + FEEDBACK_FILE + ": use only types, methods and "
+            + "dependencies that exist";
+    static final String SKIP_FEEDBACK = "an earlier generator's test was skipped because a setup assumption failed, "
+            + "so it proved nothing; its message is in the data block " + FEEDBACK_FILE + ": make the setup work "
+            + "with the code exactly as shown";
     static final String NO_ENTRYPOINT = "regression test failed as expected, but no trace from an entrypoint to the "
             + "sink is available to confirm it";
 
@@ -276,11 +283,12 @@ public final class TestEvidenceNode implements PipelineNode {
                     "JUnit 5 (org.junit.jupiter)", "the target project's own compile, provided and test dependencies"));
             GroundingContext grounding = GroundingContext.of(sources, Set.of(fp));
             List<TestEvidence> evidence = new ArrayList<>();
+            TestGenInput current = input;
             for (int attempt = 1; attempt <= MAX_GENERATIONS; attempt++) {
                 if (sandboxRuns >= settings.maxSandboxRuns()) {
                     return nv(fp, BUDGET + settings.maxSandboxRuns() + ")", evidence);
                 }
-                AgentOutcome<TestGenResult> gen = new TestGenAgent().generate(runner, input, grounding, listener);
+                AgentOutcome<TestGenResult> gen = new TestGenAgent().generate(runner, current, grounding, listener);
                 TestGenResult test;
                 String agentId;
                 switch (gen) {
@@ -333,9 +341,20 @@ public final class TestEvidenceNode implements PipelineNode {
                         if (attempt < MAX_GENERATIONS) {
                             listener.discarded(AgentRole.TESTGEN, agentId, attempt, "generated test did not compile "
                                     + "in the sandbox: " + obs.detail());
+                            // the next fresh generator sees the compiler's messages as data, never the old test
+                            current = input.withSandboxFeedback(COMPILE_FEEDBACK, FEEDBACK_FILE, obs.detail());
                             continue;
                         }
                         return nv(fp, COMPILE_TWICE, evidence);
+                    }
+                    case SKIPPED -> {
+                        if (attempt < MAX_GENERATIONS) {
+                            listener.discarded(AgentRole.TESTGEN, agentId, attempt, "generated test was skipped in "
+                                    + "the sandbox: " + obs.detail());
+                            current = input.withSandboxFeedback(SKIP_FEEDBACK, FEEDBACK_FILE, obs.detail());
+                            continue;
+                        }
+                        return nv(fp, blocker, evidence);
                     }
                     default -> {
                         return nv(fp, blocker, evidence);

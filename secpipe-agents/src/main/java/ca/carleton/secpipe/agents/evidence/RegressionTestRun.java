@@ -249,7 +249,14 @@ final class RegressionTestRun {
         return s.length() > max ? s.substring(0, max) + "..." : s;
     }
 
+    /** The compiler's own messages (Maven prints them as {@code File.java:[line,col] text}), else the first error. */
     private static Optional<String> firstError(String output) {
+        String javac = output.lines().filter(l -> l.contains("[ERROR]") && l.contains(".java:["))
+                .map(l -> l.substring(l.lastIndexOf('/', l.indexOf(".java:[")) + 1).strip()).distinct().limit(8)
+                .collect(Collectors.joining(" | "));
+        if (!javac.isEmpty()) {
+            return Optional.of(javac.length() > 1500 ? javac.substring(0, 1500) + "..." : javac);
+        }
         return output.lines().filter(l -> l.contains("[ERROR]")).map(String::strip).findFirst()
                 .map(l -> l.length() > 300 ? l.substring(0, 300) + "..." : l);
     }

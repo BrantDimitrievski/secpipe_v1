@@ -36,6 +36,18 @@ public record TestGenInput(String family, DisproverResult draft, List<String> pa
         this(family, draft, payloads, testDependencies, snippets, List.of());
     }
 
+    /**
+     * This input plus what the sandbox said about an earlier generator's test (WO-G.18): {@code reason} is fixed
+     * wording; {@code output} is build or test output, so it travels as a snippet and is rendered as untrusted data.
+     */
+    public TestGenInput withSandboxFeedback(String reason, String path, String output) {
+        List<Snippet> all = new java.util.ArrayList<>(snippets);
+        all.add(new Snippet(path, 1, Math.max(1, (int) output.lines().count()), output));
+        List<String> reasons = new java.util.ArrayList<>(priorRejections);
+        reasons.add(reason);
+        return new TestGenInput(family, draft, payloads, testDependencies, all, reasons);
+    }
+
     /** This input with the reasons earlier attempts were rejected. */
     public TestGenInput withPriorRejections(List<String> rejections) {
         return new TestGenInput(family, draft, payloads, testDependencies, snippets, rejections);

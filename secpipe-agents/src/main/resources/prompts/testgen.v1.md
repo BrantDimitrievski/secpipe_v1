@@ -35,6 +35,16 @@ Test rules (a test that breaks any of them is discarded and a fresh generator is
     payload's gadget class. Use a harmless marker class as the payload, never a real gadget chain.
 - Assert on the attacker-visible effect: the payload reaching the command, query or path text. A payload that is
   bound as a parameter, passed as a separate argument, or rejected by validation is the safe outcome and must pass.
+- When the code under test reaches the sink through a static helper the test cannot configure (for example a
+  `Db.get()` that reads environment variables or opens a real connection), do not skip and do not try to set
+  environment variables: shadow the helper. Keep a replacement source for the helper class (same package and
+  class name, returning your recording stub and exposing what it recorded in public static fields) in a String,
+  compile it into a JUnit @TempDir with javax.tools.ToolProvider.getSystemJavaCompiler() (pass the current
+  `java.class.path` as `-classpath`), and load the class under test through a small child-first subclass of
+  java.lang.ClassLoader (not URLClassLoader: java.net is forbidden) that defines the helper from the compiled
+  bytes and re-defines the class under test from its own bytes (read with getResourceAsStream on the parent
+  loader), delegating every other class to the parent. Invoke the class under test and read the recorded fields
+  by reflection. Assume (never assert) that the system compiler exists and that the shadow compiled.
 - Use Assumptions only for environment setup (a stub compiled, a class loaded). Never assume that the unsafe API
   was called or that a specific API was used: a correct parameterized or validated fix must not make the test skip.
 - Exactly one kind of check may fail: the vulnerability assertion, an Assertions.assert* call whose message

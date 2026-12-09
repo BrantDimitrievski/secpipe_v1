@@ -7,6 +7,7 @@ import ca.carleton.secpipe.agents.testgen.TestGenInput.Snippet;
 import ca.carleton.secpipe.contracts.agent.AgentOutputs.DisproverResult;
 import ca.carleton.secpipe.contracts.agent.AgentOutputs.Step;
 import ca.carleton.secpipe.contracts.finding.Finding;
+import ca.carleton.secpipe.contracts.spi.SourceIndex;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -31,6 +32,29 @@ class TestGenContextBuilderTest {
             assertThat(s.toLine()).isEqualTo(23);
             assertThat(s.content()).startsWith("    @Override").contains("executeQuery");
         });
+    }
+
+    @Test
+    void helperClassesTheSinkFileUsesAreShownEvenThoughTheTraceNeverCitesThem() {
+        String db = "src/main/java/com/shop/app/Db.java";
+        String util = "src/main/java/com/shop/util/Audit.java";
+        String unused = "src/main/java/com/shop/app/Unused.java";
+        List<String> login = new ArrayList<>(TestGenAgentTest.LOGIN_LINES);
+        login.add(3, "import com.shop.util.Audit;");
+        SourceIndex sources = new TestGenAgentTest.MemorySourceIndex(java.util.Map.of(
+                TestGenAgentTest.LOGIN, login,
+                db, List.of("package com.shop.app;", "public class Db {", "    static Connection get() { }", "}"),
+                util, List.of("package com.shop.util;", "public class Audit { }"),
+                unused, List.of("package com.shop.app;", "class Unused { }")));
+
+        TestGenInput in = new TestGenContextBuilder(sources, Payloads.bundled(), 2, 8)
+                .build("CWE-89", TestGenAgentTest.draft(FP), List.of());
+
+        // Db (same package, named in the sink file) and Audit (imported) are added whole; Unused is not named
+        assertThat(in.snippets()).extracting(TestGenInput.Snippet::path)
+                .containsExactly(db, TestGenAgentTest.LOGIN, util);
+        assertThat(in.snippets().get(0).content()).contains("static Connection get()");
+        assertThat(in.snippets().get(0).fromLine()).isEqualTo(1);
     }
 
     @Test
