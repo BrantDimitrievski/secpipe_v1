@@ -65,8 +65,8 @@ public final class DisproverNode implements PipelineNode {
     static final String GUARDRAIL_BLOCKER = "a small-tier disprover refuted this tool-flagged candidate; a small model "
             + "alone never rejects a tool finding, so it needs a strong/standard or deterministic second verifier";
     static final String SURVIVOR_BLOCKER = "awaiting regression test evidence";
-    // shortcut: fixed parallelism of 4, make it configurable only via a contract order if needed
-    static final int PARALLELISM = 4;
+    // shortcut: fixed parallelism of 16 (4 took over an hour on the Benchmark), configurable only via a contract order
+    static final int PARALLELISM = 16;
     static final int PROGRESS_EVERY = 25;
     static final String NO_CONTROL_BLOCKER = "the disprover refuted this candidate without citing an effective control";
 
