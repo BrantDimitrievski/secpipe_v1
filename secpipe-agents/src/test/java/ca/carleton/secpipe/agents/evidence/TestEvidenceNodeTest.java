@@ -7,6 +7,7 @@ import static ca.carleton.secpipe.agents.evidence.EvidenceFixtures.candidate;
 import static ca.carleton.secpipe.agents.evidence.EvidenceFixtures.draft;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ca.carleton.secpipe.contracts.agent.AgentRole;
 import ca.carleton.secpipe.contracts.finding.Candidate;
 import ca.carleton.secpipe.contracts.finding.Finding;
 import ca.carleton.secpipe.contracts.finding.Finding.TestEvidence;
@@ -226,15 +227,24 @@ class TestEvidenceNodeTest {
     }
 
     @Test
-    void failedSetupAssumptionLeavesNeedsValidation() throws Exception {
-        FakeSandboxRunner sandbox = new FakeSandboxRunner().then(FakeSandboxRunner.report(0,
-                FakeSandboxRunner.SKIPPED_REPORT));
+    void failedSetupAssumptionIsRegeneratedOnceWithTheSkipMessageThenLeavesNeedsValidation() throws Exception {
+        FakeSandboxRunner sandbox = new FakeSandboxRunner()
+                .then(FakeSandboxRunner.report(0, FakeSandboxRunner.SKIPPED_REPORT))
+                .then(FakeSandboxRunner.report(0, FakeSandboxRunner.SKIPPED_REPORT));
+        var llm = EvidenceFixtures.fake();
 
-        Finding.NeedsValidation n = nv(run(EvidenceFixtures.fake(), Optional.of(sandbox), FP));
+        Finding.NeedsValidation n = nv(run(llm, Optional.of(sandbox), FP));
 
         assertThat(n.blockers()).containsExactly("setup assumption failed: the recording Db stub did not compile");
         assertThat(n.secpipe().testEvidence()).extracting(TestEvidence::outcome)
-                .containsExactly(TestEvidence.Outcome.NOT_RUN);
+                .containsExactly(TestEvidence.Outcome.NOT_RUN, TestEvidence.Outcome.NOT_RUN);
+        // WO-G.18: the second fresh generator is told, as data, why the first test proved nothing
+        List<String> prompts = llm.calls().stream().filter(c -> c.role() == AgentRole.TESTGEN)
+                .map(c -> c.request().userPrompt()).toList();
+        assertThat(prompts).hasSize(2);
+        assertThat(prompts.get(0)).doesNotContain(TestEvidenceNode.FEEDBACK_FILE);
+        assertThat(prompts.get(1)).contains(TestEvidenceNode.SKIP_FEEDBACK)
+                .contains("the recording Db stub did not compile");
     }
 
     @Test

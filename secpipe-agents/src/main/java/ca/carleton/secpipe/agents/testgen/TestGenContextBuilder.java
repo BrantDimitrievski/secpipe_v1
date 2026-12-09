@@ -9,22 +9,33 @@ import ca.carleton.secpipe.contracts.finding.Finding;
 import ca.carleton.secpipe.contracts.spi.SourceIndex;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Deterministic context builder for {@link TestGenAgent}: given a survivor draft, it cuts a window of
  * {@code radius} lines around every location the draft cites (trace, evidence, examined controls), merges
- * overlapping windows per file, and keeps at most {@code maxFiles} files (sink file first, then by path). Agents
- * never read files themselves.
+ * overlapping windows per file, and keeps at most {@code maxFiles} files (sink file first, then by path). It then
+ * adds the head of up to {@value #MAX_COLLABORATORS} project classes the sink file uses (same package or imported),
+ * because a test cannot stub a helper such as a static {@code Db.get()} it has never seen (WO-G.18). Agents never
+ * read files themselves.
  */
 public final class TestGenContextBuilder {
 
     public static final int DEFAULT_RADIUS = 20;
     public static final int DEFAULT_MAX_FILES = 8;
+    static final int MAX_COLLABORATORS = 3;
+    static final int COLLABORATOR_LINES = 120;
+    private static final Pattern TYPE_NAME = Pattern.compile("\\b[A-Z][A-Za-z0-9_]*\\b");
+    private static final Pattern PACKAGE = Pattern.compile("^\\s*package\\s+([A-Za-z0-9_.]+)\\s*;");
+    private static final Pattern IMPORT = Pattern.compile("^\\s*import\\s+([A-Za-z0-9_.]+)\\s*;");
 
     private final SourceIndex sources;
     private final Payloads payloads;
@@ -74,7 +85,56 @@ public final class TestGenContextBuilder {
         for (String f : kept) {
             snippets.addAll(windows(f, linesByFile.get(f)));
         }
+        if (sinkFile.isPresent() && kept.contains(sinkFile.get())) {
+            for (String f : collaborators(sinkFile.get(), kept)) {
+                List<String> text = sources.lines(f).orElse(List.of());
+                if (!text.isEmpty()) {
+                    snippets.add(slice(f, text, 1, Math.min(text.size(), COLLABORATOR_LINES)));
+                }
+            }
+            snippets.sort(Comparator.comparing(Snippet::path).thenComparingInt(Snippet::fromLine));
+        }
         return new TestGenInput(family, draft, payloads.forFamily(family), testDependencies, snippets);
+    }
+
+    /** Project source files for types the sink file names: same package first, then imports; sorted, bounded. */
+    private List<String> collaborators(String sinkFile, List<String> alreadyShown) {
+        List<String> text = sources.lines(sinkFile).orElse(List.of());
+        String dir = sinkFile.contains("/") ? sinkFile.substring(0, sinkFile.lastIndexOf('/') + 1) : "";
+        String pkg = "";
+        TreeSet<String> candidates = new TreeSet<>();
+        for (String line : text) {
+            Matcher p = PACKAGE.matcher(line);
+            if (p.find()) {
+                pkg = p.group(1);
+            }
+            Matcher i = IMPORT.matcher(line);
+            String pkgPath = pkg.replace('.', '/') + "/";
+            if (i.find() && !pkg.isEmpty() && dir.endsWith(pkgPath)) {
+                // the source root is the sink path without its package directories
+                candidates.add(dir.substring(0, dir.length() - pkgPath.length()) + i.group(1).replace('.', '/')
+                        + ".java");
+            }
+            Matcher t = TYPE_NAME.matcher(line);
+            while (t.find()) {
+                candidates.add(dir + t.group() + ".java");
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (String c : candidates) {
+            if (out.size() < MAX_COLLABORATORS && !c.equals(sinkFile) && !alreadyShown.contains(c) && known(c)) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    private boolean known(String file) {
+        try {
+            return sources.exists(file);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private void add(Map<String, List<Integer>> linesByFile, String file, int line) {
