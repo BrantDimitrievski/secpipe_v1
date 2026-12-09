@@ -65,7 +65,9 @@ final class OpenAiChatClient implements ProviderClient {
         m.put("messages", List.of(
                 Map.of("role", "system", "content", r.systemPrompt()),
                 Map.of("role", "user", "content", r.userPrompt())));
-        m.put("response_format", Map.of("type", "json_object"));
+        // openai-compatible servers get the agent's schema; api.openai.com's strict mode rejects our conditionals.
+        m.put("response_format", official ? Map.of("type", "json_object")
+                : StructuredOutput.responseFormat(r.jsonSchemaId()).orElse(Map.of("type", "json_object")));
         if (official) {
             m.put("max_completion_tokens", r.maxOutputTokens());
         } else {
