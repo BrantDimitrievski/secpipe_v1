@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by smoke.sh, benchmark.sh and remediation.sh (never run on its own).
 # Two helpers: load_env_file and check_env.
 # load_env_file: exports the KEY=VALUE lines of <repo>/.env so the Java process can read the API key from its
