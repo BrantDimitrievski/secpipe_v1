@@ -1,0 +1,6 @@
+CWE-327 (weak cryptography or hashing) controls:
+- The algorithm, mode, key size or hash actually used is a strong one (for example AES-GCM, SHA-256 or better),
+  including when it is chosen through a property or constant that resolves to a strong value in the source.
+Not a control, and not a reason to reject: the data being a constant, a test value or of unknown sensitivity, the
+key being random or never stored, or the candidate having no entry point. For this weakness the finding is the
+use of the weak algorithm itself; reject only if the algorithm is strong or the code can never run.

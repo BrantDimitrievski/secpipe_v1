@@ -1,5 +1,6 @@
 package ca.carleton.secpipe.agents.disprover;
 
+import ca.carleton.secpipe.agents.prompt.ProjectTypes;
 import ca.carleton.secpipe.contracts.finding.Candidate;
 import ca.carleton.secpipe.contracts.finding.Finding;
 import ca.carleton.secpipe.contracts.recon.Location;
@@ -30,7 +31,10 @@ import java.util.TreeMap;
  *
  * <p>Slices, in priority order: the enclosing method of the sink step (the last trace step), then of each earlier
  * step from the sink back to the entry point (the caller chain), each widened to at least ±{@link #RADIUS} lines
- * around the cited line; then ±{@link #RADIUS} lines around each evidence line. A method longer than
+ * around the cited line; then ±{@link #RADIUS} lines around each evidence line; then what a verdict usually turns
+ * on but a trace never cites (WO-G.20): the rest of each traced file when it has at most
+ * {@link #WHOLE_FILE_LINES} lines, and, from up to {@link #MAX_COLLABORATORS} project classes a traced file uses,
+ * the methods it calls by name (a small class whole). A method longer than
  * {@link #MAX_METHOD_LINES} is cut to a window around the cited line. Ranges are accepted in that order until
  * {@link #MAX_CONTEXT_CHARS} characters are used (the last one is cut to fit), then merged per file and sorted by
  * path and line. Files missing from the index and out-of-range lines are skipped. Tool names, confidence and other
@@ -43,13 +47,21 @@ public final class DisproverContextBuilder {
     /** Longest enclosing method shown whole. */
     public static final int MAX_METHOD_LINES = 120;
     /** Cap on the total characters of all slices. */
-    public static final int MAX_CONTEXT_CHARS = 24_000;
+    public static final int MAX_CONTEXT_CHARS = 40_000;
+    /** A traced file up to this long is shown whole (helper methods and inner classes decide many verdicts). */
+    public static final int WHOLE_FILE_LINES = 300;
+    /** Project classes used by a traced file whose called methods are shown. */
+    public static final int MAX_COLLABORATORS = 4;
+    private static final int SMALL_CLASS_LINES = 120;
 
     private final SourceIndex sources;
     private final ReconFacts facts;
     private final boolean haveFacts;
     private final JavaParser parser;
     private final Map<String, List<int[]>> methodCache = new HashMap<>();
+    private final Map<String, List<Named>> namedCache = new HashMap<>();
+
+    private record Named(String name, int from, int to) { }
 
     /** A builder with recon facts; pass {@link Optional#empty()} when recon wrote none. */
     public DisproverContextBuilder(SourceIndex sources, Optional<ReconFacts> facts) {
@@ -80,6 +92,7 @@ public final class DisproverContextBuilder {
         for (Finding.Evidence e : c.evidence()) {
             addRange(wanted, wantedFiles, e.file(), window(e.file(), e.line()));
         }
+        addFollowOn(wanted, wantedFiles, trace);
 
         TreeMap<String, List<int[]>> accepted = new TreeMap<>();
         int used = 0;
@@ -150,6 +163,53 @@ public final class DisproverContextBuilder {
     private static boolean matches(Location l, Finding.TraceStep s) {
         return l.file().equals(s.file())
                 && (l.line() == s.line() || l.scope().filter(sc -> sc.equals(s.scope())).isPresent());
+    }
+
+    /** Lower-priority context: whole small traced files, then the called methods of the classes they use. */
+    private void addFollowOn(List<int[]> wanted, List<String> wantedFiles, List<Finding.TraceStep> trace) {
+        List<String> traced = trace.stream().map(Finding.TraceStep::file).distinct()
+                .filter(f -> lines(f).isPresent()).toList();
+        for (String file : traced) {
+            int n = lines(file).get().size();
+            if (n >= 1 && n <= WHOLE_FILE_LINES) {
+                addRange(wanted, wantedFiles, file, Optional.of(new int[] {1, n}));
+            }
+        }
+        for (String file : traced) {
+            String text = String.join("\n", lines(file).get());
+            for (String used : ProjectTypes.usedBy(sources, file).stream().filter(f -> !traced.contains(f))
+                    .limit(MAX_COLLABORATORS).toList()) {
+                int n = lines(used).map(List::size).orElse(0);
+                if (n >= 1 && n <= SMALL_CLASS_LINES) {
+                    addRange(wanted, wantedFiles, used, Optional.of(new int[] {1, n}));
+                    continue;
+                }
+                for (Named m : named(used)) {
+                    if (text.contains(m.name() + "(") && m.to() - m.from() < MAX_METHOD_LINES) {
+                        addRange(wanted, wantedFiles, used, Optional.of(new int[] {m.from(), m.to()}));
+                    }
+                }
+            }
+        }
+    }
+
+    /** Methods and constructors of {@code file} with their names, in source order; empty if it does not parse. */
+    private List<Named> named(String file) {
+        return namedCache.computeIfAbsent(file, f -> {
+            if (!f.endsWith(".java")) {
+                return List.of();
+            }
+            ParseResult<CompilationUnit> parsed = parser.parse(String.join("\n", lines(f).orElse(List.of())));
+            if (parsed.getResult().isEmpty()) {
+                return List.of();
+            }
+            List<Named> out = new ArrayList<>();
+            for (CallableDeclaration<?> d : parsed.getResult().get().findAll(CallableDeclaration.class)) {
+                d.getRange().ifPresent(r -> out.add(new Named(d.getNameAsString(), r.begin.line, r.end.line)));
+            }
+            out.sort(Comparator.comparingInt(Named::from));
+            return List.copyOf(out);
+        });
     }
 
     private void addRange(List<int[]> ranges, List<String> files, String file, Optional<int[]> r) {

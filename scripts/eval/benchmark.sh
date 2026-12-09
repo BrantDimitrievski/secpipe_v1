@@ -10,6 +10,8 @@
 #   --check-env   run only the argument and API-key checks (as smoke.sh), then exit 0 (ok) or 2
 #   scan options, passed to secpipe scan as given: --model ID, --llm-base-url URL, --model-tier ID=TIER,
 #                 --max-agent-calls N, --max-sandbox-runs N, --profile P, --enable-fixes MODE
+#                 --allow-build-extensions (BenchmarkJava declares Maven build extensions, so without this the
+#                 sandbox stage is refused and no regression test or fix is attempted)
 #   With an LLM provider and no --max-agent-calls, the scan gets --max-agent-calls 5000: room for 3 disprover calls
 #   on each of the ~1,100 Benchmark candidates plus test generation and fixes. A scan that ends incomplete is not
 #   scored (exit 1).
@@ -49,12 +51,13 @@ while [ $# -gt 0 ]; do
         --max-agent-calls) MAX_CALLS="$2"; shift 2; continue ;;
       esac
       SCAN_OPTS+=("$1" "$2"); shift 2 ;;
+    --allow-build-extensions) SCAN_OPTS+=("$1"); shift ;;
     --check-env) CHECK_ENV=1; shift ;;
     --out)
       [ $# -ge 2 ] || die "--out needs a value" "bash scripts/eval/benchmark.sh --out DIR"
       OUT="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1" "usage: bash scripts/eval/benchmark.sh [--no-ai] [--provider P] [--out DIR] [--dry-run] [--check-env] [scan options]" ;;
   esac
 done
