@@ -24,14 +24,14 @@ final class OpenAiChatClient implements ProviderClient {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
-    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
+    // A reasoning model writing up to 24,000 tokens can take several minutes; 2 minutes cut such replies off.
+    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(10);
 
     private final URI endpoint;
     private final Map<String, String> env;
     private final List<String> providerKeyVariables;
     private final boolean keyRequired;
     private final boolean official;
-    private final boolean openRouter;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
 
     /** {@code official}: api.openai.com semantics (max_completion_tokens, no temperature). */
@@ -39,8 +39,6 @@ final class OpenAiChatClient implements ProviderClient {
                      boolean official) {
         String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.endpoint = URI.create(base + "/chat/completions");
-        this.openRouter = endpoint.getHost() != null && (endpoint.getHost().equals("openrouter.ai")
-                || endpoint.getHost().endsWith(".openrouter.ai"));
         this.env = env;
         this.providerKeyVariables = List.copyOf(providerKeyVariables);
         this.keyRequired = keyRequired;
@@ -76,11 +74,6 @@ final class OpenAiChatClient implements ProviderClient {
         } else {
             m.put("max_tokens", r.maxOutputTokens());
             m.put("temperature", r.temperature());
-            if (openRouter) {
-                // shortcut: OpenRouter only, reasoning off so a reasoning model leaves max_tokens for the JSON
-                // answer (qwen4 spent all 8000 on thinking); a per-run option would be a contract order.
-                m.put("reasoning", Map.of("enabled", false));
-            }
         }
         return MAPPER.writeValueAsString(m);
     }
