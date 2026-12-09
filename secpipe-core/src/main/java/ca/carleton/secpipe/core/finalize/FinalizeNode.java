@@ -1,5 +1,6 @@
 package ca.carleton.secpipe.core.finalize;
 
+import ca.carleton.secpipe.contracts.config.ProviderMode;
 import ca.carleton.secpipe.contracts.finding.Finding;
 import ca.carleton.secpipe.contracts.json.RunMetadataCodec;
 import ca.carleton.secpipe.contracts.ledger.LedgerUnit;
@@ -87,6 +88,12 @@ public final class FinalizeNode implements PipelineNode {
 
         List<String> causes = new ArrayList<>();
         LedgerInvariants.incompleteReason(ledger).ifPresent(causes::add);
+        // Candidates the budget never reached were reported unverified, so the run did not finish its work. Using
+        // up the budget exactly also counts (conservative: Budget cannot tell whether a call was refused).
+        if (ctx.llm().mode() != ProviderMode.NONE && ctx.budget().exhausted()) {
+            causes.add("agent-call budget exhausted (" + ctx.budget().used() + "/" + ctx.budget().max()
+                    + " calls); raise --max-agent-calls");
+        }
         if (!ledgerResult.ok()) {
             causes.add("ledger validator failed: " + quote(ledgerResult));
         }
