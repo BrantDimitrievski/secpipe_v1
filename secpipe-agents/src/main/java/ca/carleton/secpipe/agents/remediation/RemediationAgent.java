@@ -40,7 +40,7 @@ public final class RemediationAgent implements Agent<RemediationAgent.Input, Rem
     public static final String TEMPLATE_ID = "remediation.v1";
     public static final String SCHEMA_ID = "agent/remediation-result.schema.json";
     static final double TEMPERATURE = 0.2;
-    static final int MAX_OUTPUT_TOKENS = 8000;
+    static final int MAX_OUTPUT_TOKENS = 24000; // full reasoning plus a test or patch (qwen4 used 8000 thinking)
 
     /** The failing regression test the fix must make pass; {@code path} is repo-relative. */
     public record RegressionTest(String path, String source) {

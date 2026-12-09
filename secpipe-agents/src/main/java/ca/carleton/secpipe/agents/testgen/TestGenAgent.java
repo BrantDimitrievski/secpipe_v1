@@ -43,7 +43,7 @@ public final class TestGenAgent implements Agent<TestGenInput, TestGenResult> {
     static final String RESOURCE = "prompts/testgen.v1.md";
     /** Temperature for testgen (PLAN Part 5). */
     static final double TEMPERATURE = 0.2;
-    static final int MAX_OUTPUT_TOKENS = 8000;
+    static final int MAX_OUTPUT_TOKENS = 24000; // full reasoning plus a test or patch (qwen4 used 8000 thinking)
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{([a-z0-9_]+)}}");
     private static final String SYSTEM_MARK = "===SYSTEM===\n";
