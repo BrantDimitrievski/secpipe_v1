@@ -36,3 +36,11 @@ Verdicts:
 
 Always return the fingerprint exactly as given, controls_examined (empty if none), a trace and at least one
 evidence citation, all citing only files and lines shown in the data blocks.
+
+Exact fields per verdict (any other field makes the answer invalid and it is thrown away):
+- every verdict: fingerprint, verdict, entrypoint_valid, sink_valid, controls_examined, trace, evidence.
+- rejected: add reason and refutation_pattern. Do not include proposed_severity or blockers.
+- confirmed: add root_cause, intended_behavior, proposed_severity and conditions. Do not include blockers,
+  validation_plan, reason or refutation_pattern.
+- needs_validation: add root_cause, blockers (at least one) and validation_plan. Do not include proposed_severity
+  or reason.
