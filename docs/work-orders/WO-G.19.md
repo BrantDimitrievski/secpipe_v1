@@ -1,4 +1,4 @@
-### WO-G.19: Disprover runs 16 calls at once
+### WO-G.19: Disprover runs 50 calls at once
 Wave: 21   Depends on: WO-G.18   Blocks: none
 Milestone: Oral Jan 25
 Traces: NFR-3 · G
@@ -16,7 +16,7 @@ Files you may read but not modify: everything else.
 Interfaces consumed: none   Interfaces produced: none.
 
 Implementation notes:
-- `PARALLELISM` 4 → 16; still a `// shortcut:` constant (a run option would be a contract order). The fake provider stays at 1; results are still applied in fingerprint order.
+- `PARALLELISM` 4 → 50 (16 was measured; the owner then asked for 50 on 2026-12-09); still a `// shortcut:` constant (a run option would be a contract order). The fake provider stays at 1; results are still applied in fingerprint order.
 - Evidence (2026-12-09, Sonnet 5.5 on the owner's Anthropic key, account limits 13,000 requests and 10M input tokens a minute): 891 candidates in about 14 minutes, 0 failed calls, 0 unavailable.
 - A key with low rate limits will see 429s; `RoutingLlmClient` already backs off and retries.
 
