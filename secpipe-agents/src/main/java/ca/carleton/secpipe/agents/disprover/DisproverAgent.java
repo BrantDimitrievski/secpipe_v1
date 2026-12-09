@@ -24,7 +24,7 @@ public final class DisproverAgent implements Agent<DisproverInput, DisproverResu
 
     public static final String TEMPLATE_ID = "disprover.v1";
     public static final String SCHEMA_ID = "agent/disprover-result.schema.json";
-    static final int MAX_OUTPUT_TOKENS = 8000; // room for a reasoning model's thinking plus the JSON answer
+    static final int MAX_OUTPUT_TOKENS = 16000; // a reasoning model's full thinking plus the JSON answer
 
     private static final String INSTRUCTIONS = DefaultPromptRenderer.load(TEMPLATE_ID);
 
