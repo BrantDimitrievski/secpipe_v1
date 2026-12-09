@@ -2,8 +2,11 @@ package ca.carleton.secpipe.adapter.builtin;
 
 import ca.carleton.secpipe.contracts.finding.Finding.Level3;
 import ca.carleton.secpipe.contracts.finding.Finding.Score5;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.NameExpr;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -36,7 +39,7 @@ public class WeakCryptoRule implements JavaRule {
                 continue;
             }
             if (!name.equals("getInstance") || mc.getArguments().isEmpty()) continue;
-            Optional<String> algo = ctx.constantString(mc.getArgument(0));
+            Optional<String> algo = algorithm(ctx, mc.getArgument(0));
             if (algo.isEmpty()) continue;
             String a = algo.get().toUpperCase(Locale.ROOT);
             String base = a.split("/")[0];
@@ -64,6 +67,30 @@ public class WeakCryptoRule implements JavaRule {
                 }
             }
         }
+    }
+
+    /**
+     * The algorithm name: a constant, or a {@code getProperty("key", "default")} call (directly or through the
+     * one local variable it was assigned to) resolved from the project's properties, else its default.
+     */
+    private static Optional<String> algorithm(RuleContext ctx, Expression arg) {
+        Optional<String> constant = ctx.constantString(arg);
+        if (constant.isPresent()) return constant;
+        Expression value = arg;
+        if (arg instanceof NameExpr n) {
+            List<Expression> assigned = ctx.taintFor(arg).assignedValues(n.getNameAsString());
+            if (assigned.size() != 1) return Optional.empty();
+            value = assigned.get(0);
+        }
+        if (!(value instanceof MethodCallExpr call) || !call.getNameAsString().equals("getProperty")
+                || call.getArguments().isEmpty() || call.getArguments().size() > 2) {
+            return Optional.empty();
+        }
+        Optional<String> key = ctx.constantString(call.getArgument(0));
+        if (key.isEmpty()) return Optional.empty();
+        Optional<String> configured = ctx.projectProperty(key.get());
+        if (configured.isPresent()) return configured;
+        return call.getArguments().size() == 2 ? ctx.constantString(call.getArgument(1)) : Optional.empty();
     }
 
     /** {@code java.security.MessageDigest} to {@code MessageDigest}, so fully qualified calls match too. */

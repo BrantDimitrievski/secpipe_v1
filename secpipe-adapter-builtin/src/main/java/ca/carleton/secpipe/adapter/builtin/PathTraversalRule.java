@@ -38,7 +38,7 @@ public class PathTraversalRule implements JavaRule {
             }
         }
         for (MethodCallExpr mc : ctx.cu().findAll(MethodCallExpr.class)) {
-            String scope = mc.getScope().map(Object::toString).orElse("");
+            String scope = mc.getScope().map(Object::toString).map(PathTraversalRule::simpleName).orElse("");
             if (PATH_FACTORIES.contains(mc.getNameAsString()) && PATH_SCOPES.contains(scope)) {
                 evaluate(ctx, mc, mc.getArguments(), scope + "." + mc.getNameAsString() + "(...)");
             } else if (mc.getNameAsString().equals("resolve") && mc.getArguments().size() == 1) {
@@ -75,6 +75,11 @@ public class PathTraversalRule implements JavaRule {
                         + " without a canonical-path check. Input such as '../../etc/passwd' can escape the intended directory.", args);
     }
 
+    /** {@code java.nio.file.Paths} to {@code Paths}, so fully qualified calls match too. */
+    private static String simpleName(String scope) {
+        return scope.startsWith("java.nio.file.") ? scope.substring("java.nio.file.".length()) : scope;
+    }
+
     private static boolean isPathVariable(Expression arg, TaintTracker taint) {
         if (!(arg instanceof NameExpr name)) return false;
         List<Expression> values = taint.assignedValues(name.getNameAsString());
@@ -84,7 +89,7 @@ public class PathTraversalRule implements JavaRule {
     private static boolean isPathConstruction(Expression e) {
         if (e instanceof ObjectCreationExpr oc) return FILE_TYPES.contains(oc.getType().getNameAsString());
         if (e instanceof MethodCallExpr mc) {
-            String scope = mc.getScope().map(Object::toString).orElse("");
+            String scope = mc.getScope().map(Object::toString).map(PathTraversalRule::simpleName).orElse("");
             return (PATH_FACTORIES.contains(mc.getNameAsString()) && PATH_SCOPES.contains(scope))
                     || mc.getNameAsString().equals("resolve");
         }

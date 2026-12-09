@@ -3,8 +3,10 @@ package ca.carleton.secpipe.adapter.builtin;
 import ca.carleton.secpipe.contracts.finding.Finding.Level3;
 import ca.carleton.secpipe.contracts.finding.Finding.Score5;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 
 import java.util.List;
@@ -33,11 +35,25 @@ public class CommandInjectionRule implements JavaRule {
                 evaluate(ctx, mc, mc.getArguments(), "Runtime.exec()");
             }
         }
+        for (MethodCallExpr mc : ctx.cu().findAll(MethodCallExpr.class)) {
+            if (mc.getNameAsString().equals("command") && !mc.getArguments().isEmpty() && onProcessBuilder(ctx, mc)) {
+                evaluate(ctx, mc, mc.getArguments(), "ProcessBuilder.command()");
+            }
+        }
         for (ObjectCreationExpr oc : ctx.cu().findAll(ObjectCreationExpr.class)) {
             if (oc.getType().getNameAsString().equals("ProcessBuilder")) {
                 evaluate(ctx, oc, oc.getArguments(), "new ProcessBuilder()");
             }
         }
+    }
+
+    /** {@code pb.command(...)} on a variable declared as a ProcessBuilder, or on {@code new ProcessBuilder()}. */
+    private static boolean onProcessBuilder(RuleContext ctx, MethodCallExpr mc) {
+        Expression scope = mc.getScope().orElse(null);
+        if (scope instanceof ObjectCreationExpr oc) return oc.getType().getNameAsString().equals("ProcessBuilder");
+        if (!(scope instanceof NameExpr n)) return false;
+        return ctx.cu().findAll(VariableDeclarator.class).stream().anyMatch(vd -> vd.getNameAsString()
+                .equals(n.getNameAsString()) && vd.getType().asString().endsWith("ProcessBuilder"));
     }
 
     private void evaluate(RuleContext ctx, Node node, List<Expression> args, String api) {

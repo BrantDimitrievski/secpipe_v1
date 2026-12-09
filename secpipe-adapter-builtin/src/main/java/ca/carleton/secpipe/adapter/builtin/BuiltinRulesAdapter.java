@@ -12,6 +12,8 @@ import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,9 +22,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /**
  * SecPipe's own JavaParser taint rules (adapter id {@code builtin}), ported from the MVP. They need no external
@@ -98,6 +102,7 @@ public class BuiltinRulesAdapter implements AnalyzerAdapter {
         if (!request.scopeFiles().isEmpty()) files.retainAll(request.scopeFiles());
         files = new ArrayList<>(new TreeSet<>(files));
 
+        Map<String, String> properties = projectProperties(root);
         List<Hit> hits = new ArrayList<>();
         List<String> analyzed = new ArrayList<>();
         int unreadable = 0;
@@ -111,7 +116,7 @@ public class BuiltinRulesAdapter implements AnalyzerAdapter {
                     unreadable++;
                     continue;
                 }
-                hits.addAll(analyzeFile(rel, parsed.getResult().get(), lines));
+                hits.addAll(analyzeFile(rel, parsed.getResult().get(), lines, properties));
                 analyzed.add(rel);
             } catch (IOException | RuntimeException e) {
                 unreadable++;
@@ -135,7 +140,14 @@ public class BuiltinRulesAdapter implements AnalyzerAdapter {
 
     /** Runs every rule over one parsed file; a rule that throws is skipped for that file. */
     public List<Hit> analyzeFile(String relativeFile, CompilationUnit cu, List<String> lines) {
-        RuleContext rc = new RuleContext(relativeFile, cu, lines, RequestSurface.fileHandlesRequests(cu));
+        return analyzeFile(relativeFile, cu, lines, Map.of());
+    }
+
+    /** As above, resolving {@code getProperty("key", ...)} against the project's {@code .properties} values. */
+    public List<Hit> analyzeFile(String relativeFile, CompilationUnit cu, List<String> lines,
+                                 Map<String, String> projectProperties) {
+        RuleContext rc = new RuleContext(relativeFile, cu, lines, RequestSurface.fileHandlesRequests(cu),
+                projectProperties);
         for (JavaRule rule : rules) {
             try {
                 rule.check(rc);
@@ -144,6 +156,43 @@ public class BuiltinRulesAdapter implements AnalyzerAdapter {
             }
         }
         return rc.hits();
+    }
+
+    /**
+     * Keys and values of every {@code .properties} file under the root, outside build output and hidden
+     * directories. Files are read in path order and the first definition of a key wins, so the result is
+     * deterministic. Unreadable files are skipped.
+     */
+    static Map<String, String> projectProperties(Path root) {
+        List<Path> files;
+        try (Stream<Path> walk = Files.walk(root)) {
+            files = walk.filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".properties"))
+                    .filter(p -> Files.isRegularFile(p) && !excluded(root.relativize(p)))
+                    .sorted().toList();
+        } catch (IOException | UncheckedIOException e) {
+            return Map.of();
+        }
+        Map<String, String> values = new TreeMap<>();
+        for (Path file : files) {
+            Properties props = new Properties();
+            try (InputStream in = Files.newInputStream(file)) {
+                props.load(in);
+            } catch (IOException | IllegalArgumentException e) {
+                continue;
+            }
+            props.stringPropertyNames().forEach(k -> values.putIfAbsent(k, props.getProperty(k)));
+        }
+        return values;
+    }
+
+    private static boolean excluded(Path relative) {
+        for (Path part : relative) {
+            String name = part.toString();
+            if (name.startsWith(".") || name.equals("target") || name.equals("build") || name.equals("node_modules")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static Candidate toCandidate(Hit h) {

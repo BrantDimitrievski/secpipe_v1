@@ -20,6 +20,7 @@ import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
+import com.github.javaparser.ast.stmt.ForEachStmt;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Intra-procedural taint tracking for one method or constructor. It is deliberately simple: it follows
@@ -40,7 +42,7 @@ public class TaintTracker {
             "getParameter", "getParameterValues", "getParameterMap", "getHeader", "getHeaders",
             "getQueryString", "getPathInfo", "getRequestURI", "getRequestURL", "getCookies",
             "getInputStream", "getReader", "getPart", "getParts", "getOriginalFilename", "getSubmittedFileName",
-            "nextLine");
+            "getHeaderNames", "getParameterNames", "nextLine");
 
     static final Set<String> SOURCE_ANNOTATIONS = Set.of(
             "RequestParam", "PathVariable", "RequestHeader", "RequestBody", "CookieValue", "RequestPart",
@@ -53,11 +55,20 @@ public class TaintTracker {
             "equalsIgnoreCase", "contains", "startsWith", "endsWith", "matches", "count", "getClass");
 
     private static final Set<String> BUILDER_METHODS = Set.of("append", "insert");
+    /** Methods that store a value in a collection; storing a tainted value taints the whole collection. */
+    private static final Set<String> CONTAINER_WRITES = Set.of(
+            "add", "addAll", "addElement", "addFirst", "addLast", "offer", "push", "put", "putAll", "set");
+    private static final Set<String> REQUEST_TYPES = Set.of("HttpServletRequest", "ServletRequest");
+    /** Accessor names on a request wrapper object that hand out request input. */
+    private static final Pattern WRAPPER_SOURCE = Pattern.compile(
+            "get\\w*(Parameter|Header|Cookie|QueryString)\\w*");
 
     private final Map<String, TaintLevel> taint = new HashMap<>();
     private final Set<String> dynamicStrings = new HashSet<>();
     private final Map<String, List<Expression>> assignedValues = new HashMap<>();
     private final Map<String, Parameter> parameters = new HashMap<>();
+    private final Set<String> requestObjects = new HashSet<>();
+    private final Set<String> requestWrappers = new HashSet<>();
     private final String body;
 
     public TaintTracker(CallableDeclaration<?> callable) {
@@ -68,6 +79,7 @@ public class TaintTracker {
                     .anyMatch(a -> SOURCE_ANNOTATIONS.contains(a.getName().getIdentifier()));
             String type = p.getType().asString();
             parameters.put(p.getNameAsString(), p);
+            if (REQUEST_TYPES.contains(simpleType(type))) requestObjects.add(p.getNameAsString());
             if (annotated) {
                 taint.put(p.getNameAsString(), TaintLevel.REQUEST);
             } else if (type.startsWith("String") || type.equals("Object") || type.startsWith("List<String")
@@ -84,12 +96,30 @@ public class TaintTracker {
     private void visit(Node node) {
         if (node instanceof VariableDeclarator vd && vd.getInitializer().isPresent()) {
             Expression init = vd.getInitializer().get();
+            if (wrapsRequest(init)) requestWrappers.add(vd.getNameAsString());
             record(vd.getNameAsString(), init, false);
+        } else if (node instanceof ForEachStmt fe) {
+            // Each element of a tainted array or collection is tainted (e.g. a loop over request.getCookies()).
+            record(fe.getVariableDeclarator().getNameAsString(), fe.getIterable(), false);
+        } else if (node instanceof MethodCallExpr mc && CONTAINER_WRITES.contains(mc.getNameAsString())
+                && mc.getScope().filter(Expression::isNameExpr).isPresent()) {
+            String name = mc.getScope().get().asNameExpr().getNameAsString();
+            mc.getArguments().forEach(arg -> record(name, arg, false));
         } else if (node instanceof AssignExpr ae && ae.getTarget() instanceof NameExpr target) {
             record(target.getNameAsString(), ae.getValue(), ae.getOperator() == AssignExpr.Operator.PLUS);
         } else if (node instanceof MethodCallExpr mc && BUILDER_METHODS.contains(mc.getNameAsString())) {
             rootName(mc).ifPresent(name -> mc.getArguments().forEach(arg -> record(name, arg, true)));
         }
+    }
+
+    /** {@code new Wrapper(request)}: an object built around the servlet request. */
+    private boolean wrapsRequest(Expression init) {
+        return init instanceof ObjectCreationExpr oc && oc.getArguments().stream()
+                .anyMatch(a -> a instanceof NameExpr n && requestObjects.contains(n.getNameAsString()));
+    }
+
+    private static String simpleType(String type) {
+        return type.substring(type.lastIndexOf('.') + 1);
     }
 
     private Optional<String> rootName(MethodCallExpr mc) {
@@ -122,6 +152,7 @@ public class TaintTracker {
                     && mc.getScope().map(s -> s.toString().equals("String")).orElse(false);
             if (SANITIZERS.contains(name) && !stringValueOf) return TaintLevel.NONE;
             if (SOURCE_METHODS.contains(name)) return TaintLevel.REQUEST;
+            if (isWrapperSource(mc)) return TaintLevel.REQUEST;
             TaintLevel l = mc.getScope().map(this::level).orElse(TaintLevel.NONE);
             for (Expression arg : mc.getArguments()) l = TaintLevel.max(l, level(arg));
             return l;
@@ -221,7 +252,9 @@ public class TaintTracker {
 
     private Optional<Node> origin(Expression e, Set<String> seen, int depth) {
         if (e == null || depth > 8 || level(e) == TaintLevel.NONE) return Optional.empty();
-        if (e instanceof MethodCallExpr mc && SOURCE_METHODS.contains(mc.getNameAsString())) return Optional.of(mc);
+        if (e instanceof MethodCallExpr mc && (SOURCE_METHODS.contains(mc.getNameAsString()) || isWrapperSource(mc))) {
+            return Optional.of(mc);
+        }
         if (e instanceof NameExpr n) {
             String name = n.getNameAsString();
             if (!seen.add(name)) return Optional.empty();
@@ -238,6 +271,11 @@ public class TaintTracker {
             }
         }
         return Optional.empty();
+    }
+
+    private boolean isWrapperSource(MethodCallExpr mc) {
+        return mc.getScope().filter(s -> s instanceof NameExpr n && requestWrappers.contains(n.getNameAsString()))
+                .isPresent() && WRAPPER_SOURCE.matcher(mc.getNameAsString()).matches();
     }
 
     public boolean bodyContains(String text) {

@@ -19,7 +19,8 @@ final class RequestSurface {
             "ModelAttribute", "PathParam", "QueryParam", "FormParam", "HeaderParam");
     private static final Set<String> SOURCE_CALLS = Set.of(
             "getParameter", "getParameterValues", "getParameterMap", "getHeader", "getQueryString", "getPathInfo",
-            "getRequestURI", "getCookies", "getInputStream", "getReader", "getPart");
+            "getRequestURI", "getCookies", "getInputStream", "getReader", "getPart",
+            "getHeaderNames", "getParameterNames");
 
     private RequestSurface() {
     }
