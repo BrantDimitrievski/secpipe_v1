@@ -2,6 +2,7 @@ package ca.carleton.secpipe.eval.benchmark;
 
 import ca.carleton.secpipe.contracts.finding.Finding;
 import ca.carleton.secpipe.contracts.json.ContractJson;
+import ca.carleton.secpipe.contracts.json.RunMetadataCodec;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -11,14 +12,17 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Scores a scan against the OWASP Benchmark v1.2 answer key for CWEs 22, 78, 89, 327, 328.
  *
- * <p>Usage: {@code BenchmarkScorecard --expected CSV [--findings FILE] [--sarif FILE] --out DIR}. Writes
- * {@code scorecard.json}, {@code scorecard.md} and {@code per-case.csv}. The average is the unweighted mean of the
+ * <p>Usage: {@code BenchmarkScorecard --expected CSV [--findings FILE] [--sarif FILE] [--metadata FILE] --out DIR}.
+ * Writes {@code scorecard.json}, {@code scorecard.md} and {@code per-case.csv}. With {@code --metadata}
+ * ({@code run-metadata.json}, needs {@code --findings}) both scorecards get an AI-run section
+ * ({@link AiRunSummary}). The average is the unweighted mean of the
  * per-CWE rates (the Benchmark's own convention); the score is TPR minus FPR.
  */
 public final class BenchmarkScorecard {
@@ -77,6 +81,10 @@ public final class BenchmarkScorecard {
     }
 
     public static String toJson(Result r) {
+        return toJson(r, Optional.empty());
+    }
+
+    public static String toJson(Result r, Optional<AiRunSummary> ai) {
         Map<String, Object> perCwe = new TreeMap<>();
         r.perCwe().forEach((cwe, c) -> perCwe.put(cwe, counts(c)));
         int tp = 0;
@@ -98,6 +106,7 @@ public final class BenchmarkScorecard {
         root.put("per_cwe", perCwe);
         root.put("average", average);
         root.put("baseline_delta", new TreeMap<>(rates(r.baselineDelta())));
+        ai.ifPresent(a -> root.put("ai_run", a.toMap()));
         return JSON.writer().with(ContractJson.prettyPrinter()).writeValueAsString(root) + "\n";
     }
 
@@ -122,6 +131,10 @@ public final class BenchmarkScorecard {
     }
 
     public static String toMarkdown(Result r) {
+        return toMarkdown(r, Optional.empty());
+    }
+
+    public static String toMarkdown(Result r, Optional<AiRunSummary> ai) {
         StringBuilder sb = new StringBuilder("# OWASP Benchmark v1.2 scorecard\n\n");
         sb.append("| CWE | TP | FP | TN | FN | TPR % | FPR % | Score |\n|---|---|---|---|---|---|---|---|\n");
         int[] t = new int[4];
@@ -140,6 +153,7 @@ public final class BenchmarkScorecard {
                 .formatted(BASELINE.tpr(), BASELINE.fpr(), BASELINE.score(),
                         r.baselineDelta().tpr(), r.baselineDelta().fpr(), r.baselineDelta().score()));
         sb.append("\nAverage rates are the unweighted mean of the per-CWE rates; score = TPR - FPR.\n");
+        ai.ifPresent(s -> sb.append(s.toMarkdown()));
         return sb.toString();
     }
 
@@ -162,6 +176,7 @@ public final class BenchmarkScorecard {
         Path findings = null;
         Path sarif = null;
         Path out = null;
+        Path metadata = null;
         try {
             for (int i = 0; i < args.length; i++) {
                 String a = args[i];
@@ -174,6 +189,7 @@ public final class BenchmarkScorecard {
                     case "--findings" -> findings = v;
                     case "--sarif" -> sarif = v;
                     case "--out" -> out = v;
+                    case "--metadata" -> metadata = v;
                     default -> {
                         return usage("unknown option " + a);
                     }
@@ -182,18 +198,25 @@ public final class BenchmarkScorecard {
             if (expected == null || out == null || (findings == null && sarif == null)) {
                 return usage("--expected, --out and at least one of --findings/--sarif are required");
             }
+            if (metadata != null && findings == null) {
+                return usage("--metadata needs --findings");
+            }
             ReportedSet reported = ReportedSet.empty();
+            Optional<AiRunSummary> ai = Optional.empty();
             if (findings != null) {
                 List<Finding> list = ContractJson.readFindings(findings);
                 reported = reported.union(ReportedSet.fromFindings(list));
+                if (metadata != null) {
+                    ai = Optional.of(AiRunSummary.of(list, RunMetadataCodec.read(metadata)));
+                }
             }
             if (sarif != null) {
                 reported = reported.union(ReportedSet.fromSarif(sarif));
             }
             Result result = score(ExpectedResults.read(expected), reported);
             Files.createDirectories(out);
-            write(out.resolve("scorecard.json"), toJson(result));
-            write(out.resolve("scorecard.md"), toMarkdown(result));
+            write(out.resolve("scorecard.json"), toJson(result, ai));
+            write(out.resolve("scorecard.md"), toMarkdown(result, ai));
             write(out.resolve("per-case.csv"), toCsv(result));
             return 0;
         } catch (RuntimeException | IOException e) {
@@ -205,7 +228,8 @@ public final class BenchmarkScorecard {
 
     private static int usage(String problem) {
         System.err.println("error: " + problem);
-        System.err.println("hint: BenchmarkScorecard --expected CSV [--findings FILE] [--sarif FILE] --out DIR");
+        System.err.println("hint: BenchmarkScorecard --expected CSV [--findings FILE] [--sarif FILE] "
+                + "[--metadata FILE] --out DIR");
         return 2;
     }
 

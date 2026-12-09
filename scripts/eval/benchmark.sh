@@ -78,6 +78,9 @@ SCAN_CMD=(java -jar "$REPO_ROOT/secpipe-cli/target/secpipe.jar" scan "$BENCH_DIR
 SCORE_CMD=(java -cp "$REPO_ROOT/secpipe-eval/target/secpipe-eval.jar" ca.carleton.secpipe.eval.benchmark.BenchmarkScorecard
   --expected "$EXPECTED_DIR/$EXPECTED_FILE" --findings "$OUT/scan/findings.json" --sarif "$OUT/scan/secpipe.sarif" --out "$OUT")
 
+# An AI run also gets the AI-run section (model tier, disprover outcomes, sandbox and fixes).
+if [ -n "$PROVIDER" ] && [ "$PROVIDER" != none ]; then SCORE_CMD+=(--metadata "$OUT/scan/run-metadata.json"); fi
+
 if [ "$DRY" = 1 ]; then
   echo "dry run (nothing is downloaded or changed)"
   echo "benchmark repo:   $BENCHMARK_REPO"
