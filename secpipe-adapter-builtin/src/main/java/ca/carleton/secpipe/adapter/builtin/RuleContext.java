@@ -39,8 +39,16 @@ public class RuleContext {
     private final Map<Node, TaintTracker> trackers = new IdentityHashMap<>();
     private final Map<String, String> stringConstants = new HashMap<>();
     private final TaintTracker empty = new TaintTracker(null);
+    private final Map<String, String> projectProperties;
 
     public RuleContext(String file, CompilationUnit cu, List<String> lines, boolean fileHandlesRequests) {
+        this(file, cu, lines, fileHandlesRequests, Map.of());
+    }
+
+    /** {@code projectProperties}: keys and values of the project's {@code .properties} files. */
+    public RuleContext(String file, CompilationUnit cu, List<String> lines, boolean fileHandlesRequests,
+                       Map<String, String> projectProperties) {
+        this.projectProperties = Map.copyOf(projectProperties);
         this.file = file;
         this.cu = cu;
         this.lines = List.copyOf(lines);
@@ -66,6 +74,11 @@ public class RuleContext {
         Optional<CallableDeclaration> callable = node.findAncestor(CallableDeclaration.class);
         return callable.<TaintTracker>map(c -> trackers.computeIfAbsent(c, k -> new TaintTracker((CallableDeclaration<?>) k)))
                 .orElse(empty);
+    }
+
+    /** The value of {@code key} in the project's {@code .properties} files. */
+    public Optional<String> projectProperty(String key) {
+        return Optional.ofNullable(projectProperties.get(key));
     }
 
     /** Resolves a literal, or a variable/field initialized with a literal, to its string value. */

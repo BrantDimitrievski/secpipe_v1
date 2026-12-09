@@ -231,6 +231,104 @@ class BuiltinAdapterTest {
         assertThat(scan(dir).candidates()).extracting(c -> c.cwe().get(0)).containsExactlyInAnyOrder("CWE-328", "CWE-327");
     }
 
+    @Test
+    void resolvesAlgorithmNamesReadFromProjectProperties(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("src/main/resources"));
+        Files.writeString(dir.resolve("src/main/resources/app.properties"),
+                "weakHash=MD5\nstrongHash=SHA-256\nweakCipher=DES/ECB/PKCS5Padding\nstrongCipher=AES/GCM/NoPadding\n");
+        Files.createDirectories(dir.resolve("target"));
+        Files.writeString(dir.resolve("target/stale.properties"), "strongHash=MD5\n");
+        write(dir, "P.java", """
+                import java.security.MessageDigest;
+                import java.util.Properties;
+                import javax.crypto.Cipher;
+                class P {
+                    void weak(Properties props) throws Exception {
+                        String algorithm = props.getProperty("weakHash", "SHA-512");
+                        MessageDigest.getInstance(algorithm);
+                    }
+                    void weakDefault(Properties props) throws Exception {
+                        MessageDigest.getInstance(props.getProperty("notConfigured", "SHA1"));
+                    }
+                    void strong(Properties props) throws Exception {
+                        String algorithm = props.getProperty("strongHash", "MD5");
+                        MessageDigest.getInstance(algorithm);
+                    }
+                    void cipher(Properties props) throws Exception {
+                        String weak = props.getProperty("weakCipher", "AES/GCM/NoPadding");
+                        Cipher.getInstance(weak);
+                        String strong = props.getProperty("strongCipher", "DES");
+                        Cipher.getInstance(strong);
+                    }
+                }
+                """);
+        assertThat(scan(dir).candidates())
+                .extracting(c -> c.cwe().get(0) + "@" + c.toolSources().get(0).line().orElseThrow())
+                .containsExactlyInAnyOrder("CWE-328@7", "CWE-328@10", "CWE-327@18");
+    }
+
+    @Test
+    void flagsProcessBuilderCommandWithTaintedArguments(@TempDir Path dir) throws Exception {
+        write(dir, "Cmd.java", """
+                import java.util.ArrayList;
+                import java.util.List;
+                import javax.servlet.http.HttpServletRequest;
+                class Cmd {
+                    void run(HttpServletRequest request) throws Exception {
+                        List<String> args = new ArrayList<>();
+                        args.add("sh");
+                        args.add("-c");
+                        args.add("echo " + request.getParameter("msg"));
+                        ProcessBuilder pb = new ProcessBuilder();
+                        pb.command(args);
+                        pb.start();
+                    }
+                }
+                """);
+        assertThat(scan(dir).candidates()).singleElement().satisfies(c -> {
+            assertThat(c.cwe()).containsExactly("CWE-78");
+            assertThat(c.toolSources().get(0).line()).contains(11);
+            assertThat(c.toolSeverityHint()).contains(Finding.Score5.CRITICAL);
+        });
+    }
+
+    @Test
+    void followsRequestInputThroughLoopsCollectionsNamesAndWrappers(@TempDir Path dir) throws Exception {
+        write(dir, "Files1.java", """
+                import javax.servlet.http.Cookie;
+                import javax.servlet.http.HttpServletRequest;
+                class Files1 {
+                    void cookie(HttpServletRequest request) throws Exception {
+                        String v = "none";
+                        for (Cookie c : request.getCookies()) {
+                            if (c.getName().equals("f")) v = c.getValue();
+                        }
+                        new java.io.FileInputStream(new java.io.File("/data/" + v));
+                    }
+                    void headerName(HttpServletRequest request) throws Exception {
+                        java.util.Enumeration<String> names = request.getHeaderNames();
+                        String name = names.nextElement();
+                        new java.io.File("/data", name);
+                    }
+                    void collection(HttpServletRequest request) throws Exception {
+                        java.util.Map<String, Object> m = new java.util.HashMap<>();
+                        m.put("k", request.getParameter("f"));
+                        String bar = (String) m.get("k");
+                        new java.io.FileOutputStream("/data/" + bar);
+                    }
+                    void wrapper(HttpServletRequest request) throws Exception {
+                        RequestWrapper w = new RequestWrapper(request);
+                        String p = w.getTheParameter("f");
+                        java.nio.file.Files.newInputStream(java.nio.file.Paths.get("/data/" + p));
+                        new java.io.File(w.getTheValue("f"));
+                    }
+                }
+                """);
+        assertThat(scan(dir).candidates()).allSatisfy(c -> assertThat(c.cwe()).containsExactly("CWE-22"))
+                .extracting(c -> c.toolSources().get(0).line().orElseThrow())
+                .containsExactlyInAnyOrder(9, 14, 20, 25);
+    }
+
     private static AnalyzerAdapter.Result scan(Path dir) throws Exception {
         return new BuiltinRulesAdapter().analyze(request(dir, Set.of()));
     }
