@@ -68,7 +68,7 @@ final class AnthropicMessagesClient implements ProviderClient {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("model", modelId);
         m.put("max_tokens", r.maxOutputTokens());
-        m.put("temperature", r.temperature());
+        // No temperature: the Claude 5 models reject it (HTTP 400 "`temperature` is deprecated for this model").
         m.put("system", r.systemPrompt() + JSON_RULE);
         m.put("messages", List.of(Map.of("role", "user", "content", r.userPrompt())));
         return MAPPER.writeValueAsString(m);
@@ -84,7 +84,8 @@ final class AnthropicMessagesClient implements ProviderClient {
                     + ")\nhint: check SECPIPE_API_KEY or ANTHROPIC_API_KEY");
         }
         if (status < 200 || status >= 300) {
-            throw new ProviderStatusException(status, "provider returned HTTP " + status);
+            throw new ProviderStatusException(status, "provider returned HTTP " + status
+                    + errorMessage(response.body()));
         }
         try {
             JsonNode root = MAPPER.readTree(response.body());
@@ -104,6 +105,16 @@ final class AnthropicMessagesClient implements ProviderClient {
                     usage.path("output_tokens").asLong(0));
         } catch (RuntimeException | IOException e) {
             throw new ProviderStatusException(status, "malformed provider response: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** ": " plus the API's {@code error.message} (cut to 200 characters) when the body has one, else "". */
+    private static String errorMessage(String body) {
+        try {
+            String message = MAPPER.readTree(body).path("error").path("message").asString("");
+            return message.isBlank() ? "" : ": " + (message.length() > 200 ? message.substring(0, 200) : message);
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 
