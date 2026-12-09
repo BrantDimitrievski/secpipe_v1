@@ -6,6 +6,7 @@ import ca.carleton.secpipe.agents.runner.AgentRunner;
 import ca.carleton.secpipe.agents.runner.GroundingContext;
 import ca.carleton.secpipe.contracts.agent.AgentOutputs.ControlExamined;
 import ca.carleton.secpipe.contracts.agent.AgentOutputs.DisproverResult;
+import ca.carleton.secpipe.contracts.agent.AgentRole;
 import ca.carleton.secpipe.contracts.config.ProviderMode;
 import ca.carleton.secpipe.contracts.finding.Candidate;
 import ca.carleton.secpipe.contracts.finding.Finding;
@@ -17,6 +18,7 @@ import ca.carleton.secpipe.contracts.pipeline.PipelineState;
 import ca.carleton.secpipe.contracts.pipeline.RunContext;
 import ca.carleton.secpipe.contracts.pipeline.StateDelta;
 import ca.carleton.secpipe.contracts.recon.ReconFacts;
+import ca.carleton.secpipe.contracts.run.RunMetadata;
 import ca.carleton.secpipe.contracts.spi.LlmClient;
 import ca.carleton.secpipe.contracts.spi.SourceIndex;
 
@@ -30,6 +32,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Pipeline node {@code disprove} (WO-G.4, PLAN Part 5 §A7). Runs after the deterministic refuter.
@@ -58,6 +65,9 @@ public final class DisproverNode implements PipelineNode {
     static final String GUARDRAIL_BLOCKER = "a small-tier disprover refuted this tool-flagged candidate; a small model "
             + "alone never rejects a tool finding, so it needs a strong/standard or deterministic second verifier";
     static final String SURVIVOR_BLOCKER = "awaiting regression test evidence";
+    // shortcut: fixed parallelism of 4, make it configurable only via a contract order if needed
+    static final int PARALLELISM = 4;
+    static final int PROGRESS_EVERY = 25;
     static final String NO_CONTROL_BLOCKER = "the disprover refuted this candidate without citing an effective control";
 
     public DisproverNode() {
@@ -89,12 +99,24 @@ public final class DisproverNode implements PipelineNode {
         AgentRunner runner = new AgentRunner(ctx.llm(), new DefaultPromptRenderer(),
                 (role, agentId, attempt, reason) -> ctx.log().warn("discarded " + agentId + " output (attempt "
                         + attempt + "): " + reason));
-        return Result.next(disprove(state, ctx.llm(), runner, ProjectSourceIndex.of(state), facts, ctx.log()));
+        return Result.next(disprove(state, ctx.llm(), runner, ProjectSourceIndex.of(state), facts, ctx.log(),
+                Optional.of(ctx.workDir().resolve(DisproverResultCache.FILE_NAME))));
     }
 
     /** The node's work with its collaborators passed in (used by {@link #apply} and by tests). */
     static StateDelta disprove(PipelineState state, LlmClient llm, AgentRunner runner, SourceIndex sources,
                                Optional<ReconFacts> facts, RunContext.RunLog log) {
+        return disprove(state, llm, runner, sources, facts, log, Optional.empty());
+    }
+
+    /**
+     * As above, resuming from and appending to {@code cacheFile} (WO-G.14): a todo candidate whose resume key is
+     * cached reuses that {@code Ok} result without an LLM call. Calls run {@link #PARALLELISM} at a time (one at a
+     * time for the fake provider, whose multi-reply fixtures depend on call order); records and drafts are still
+     * built in fingerprint order, so output is byte-stable.
+     */
+    static StateDelta disprove(PipelineState state, LlmClient llm, AgentRunner runner, SourceIndex sources,
+                               Optional<ReconFacts> facts, RunContext.RunLog log, Optional<Path> cacheFile) {
         if (llm.mode() == ProviderMode.NONE) {
             return StateDelta.empty();
         }
@@ -112,32 +134,70 @@ public final class DisproverNode implements PipelineNode {
         }
         todo.sort(Comparator.comparing(c -> c.fingerprint().get()));
 
+        DisproverResultCache cache = DisproverResultCache.load(cacheFile, log);
+        LlmClient.ModelInfo model = llm.modelFor(AgentRole.DISPROVER);
+        int parallelism = llm.mode() == ProviderMode.FAKE ? 1 : PARALLELISM;
+        List<Future<AgentOutcome<DisproverResult>>> outcomes = new ArrayList<>();
+        List<Boolean> fromCache = new ArrayList<>();
         List<Finding> records = new ArrayList<>();
         Map<String, DisproverResult> drafts = new TreeMap<>();
-        for (Candidate c : todo) {
-            String fp = c.fingerprint().get();
-            DisproverInput input = builder.build(c);
-            AgentOutcome<DisproverResult> outcome = runner.run(new DisproverAgent(), input,
-                    GroundingContext.of(sources, Set.of(fp)));
-            switch (outcome) {
-                case AgentOutcome.Ok<DisproverResult> ok -> {
-                    DisproverResult r = ok.value();
-                    if (r.verdict() != Finding.Verdict.REJECTED) {
-                        drafts.put(fp, r);
-                        records.add(survivor(c, r, ok));
-                        log.info("disprover: " + fp + " survives (" + r.verdict().name().toLowerCase(Locale.ROOT) + ")");
-                    } else {
-                        records.add(refuted(c, r, ok));
+        try (ExecutorService pool = Executors.newFixedThreadPool(parallelism)) {
+            for (Candidate c : todo) {
+                String fp = c.fingerprint().get();
+                DisproverInput input = builder.build(c);
+                String key = DisproverResultCache.key(model.modelId(), input);
+                Optional<DisproverResultCache.Entry> hit = cache.get(key);
+                fromCache.add(hit.isPresent());
+                if (hit.isPresent()) {
+                    DisproverResultCache.Entry e = hit.get();
+                    outcomes.add(CompletableFuture.completedFuture(
+                            new AgentOutcome.Ok<>(e.result(), e.attempts(), e.agentId(), model)));
+                    continue;
+                }
+                outcomes.add(pool.submit(() -> {
+                    AgentOutcome<DisproverResult> o = runner.run(new DisproverAgent(), input,
+                            GroundingContext.of(sources, Set.of(fp)));
+                    if (o instanceof AgentOutcome.Ok<DisproverResult> ok) {
+                        cache.append(key, fp, ok);
                     }
-                }
-                case AgentOutcome.Dropped<DisproverResult> d -> {
-                    log.warn("disprover: " + fp + " dropped: " + d.reason());
-                    records.add(needsValidation(c, "disprover output invalid after " + d.attempts()
-                            + " fresh attempts", Optional.empty(), false));
-                }
-                case AgentOutcome.Unavailable<DisproverResult> u -> {
-                    log.warn("disprover: " + fp + " not verified: " + u.reason());
-                    records.add(needsValidation(c, "disprover unavailable: " + u.reason(), Optional.empty(), false));
+                    return o;
+                }));
+            }
+            // Collected in fingerprint order on this thread, so records, drafts and log lines are deterministic.
+            for (int i = 0; i < todo.size(); i++) {
+                Candidate c = todo.get(i);
+                String fp = c.fingerprint().get();
+                AgentOutcome<DisproverResult> outcome = await(outcomes.get(i));
+                String shown = switch (outcome) {
+                    case AgentOutcome.Ok<DisproverResult> ok -> {
+                        DisproverResult r = ok.value();
+                        if (r.verdict() != Finding.Verdict.REJECTED) {
+                            drafts.put(fp, r);
+                            records.add(survivor(c, r, ok));
+                            log.info("disprover: " + fp + " survives (" + lower(r.verdict().name()) + ")");
+                            yield "survives";
+                        }
+                        Finding f = refuted(c, r, ok);
+                        records.add(f);
+                        yield lower(f.verdict().name());
+                    }
+                    case AgentOutcome.Dropped<DisproverResult> d -> {
+                        log.warn("disprover: " + fp + " dropped: " + d.reason());
+                        records.add(needsValidation(c, "disprover output invalid after " + d.attempts()
+                                + " fresh attempts", Optional.empty(), false));
+                        yield "dropped";
+                    }
+                    case AgentOutcome.Unavailable<DisproverResult> u -> {
+                        log.warn("disprover: " + fp + " not verified: " + u.reason());
+                        records.add(needsValidation(c, "disprover unavailable: " + u.reason(), Optional.empty(),
+                                false));
+                        yield "unavailable";
+                    }
+                };
+                log.info("disprover: " + (i + 1) + " of " + todo.size() + " " + fp + " " + shown
+                        + (fromCache.get(i) ? " (cached)" : ""));
+                if ((i + 1) % PROGRESS_EVERY == 0 || i + 1 == todo.size()) {
+                    logUsage(llm, log);
                 }
             }
         }
@@ -149,6 +209,40 @@ public final class DisproverNode implements PipelineNode {
                 e.replaceCandidates(), e.addCandidates(), List.copyOf(records), Map.copyOf(drafts), e.toolRuns(),
                 e.timingsMs(), e.hunterWave(), e.criticPasses(), e.criticSaysStop(), e.fixAttemptsByFingerprint(),
                 e.prior(), e.notes(), e.incompleteReason());
+    }
+
+    private static AgentOutcome<DisproverResult> await(Future<AgentOutcome<DisproverResult>> f) {
+        try {
+            return f.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while waiting for the disprover", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException r) {
+                throw r;
+            }
+            if (e.getCause() instanceof Error err) {
+                throw err;
+            }
+            throw new IllegalStateException(e.getCause());
+        }
+    }
+
+    private static void logUsage(LlmClient llm, RunContext.RunLog log) {
+        long calls = 0;
+        long in = 0;
+        long out = 0;
+        for (RunMetadata.Usage u : llm.usageSnapshot().usage()) {
+            calls += u.calls();
+            in += u.inputTokens();
+            out += u.outputTokens();
+        }
+        log.info("disprover: llm usage so far: " + calls + " calls, " + in + " input tokens, " + out
+                + " output tokens");
+    }
+
+    private static String lower(String s) {
+        return s.toLowerCase(Locale.ROOT);
     }
 
     /** Whether a tool reported this candidate (alone or merged with a hunter). */
