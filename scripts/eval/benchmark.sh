@@ -118,6 +118,8 @@ if [ ! -f "$REPO_ROOT/secpipe-cli/target/secpipe.jar" ] || [ ! -f "$REPO_ROOT/se
 fi
 
 # 4. scan, then score
+# Start from an empty scan folder so the scorecard can never read a previous run's findings or metadata.
+rm -rf "$OUT/scan" "$OUT/scorecard.json" "$OUT/scorecard.md" "$OUT/per-case.csv"
 mkdir -p "$OUT"
 "${SCAN_CMD[@]}"
 # A partial scan would score like a finished one, so refuse it.
