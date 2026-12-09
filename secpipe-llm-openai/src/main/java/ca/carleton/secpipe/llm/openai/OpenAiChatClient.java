@@ -77,9 +77,9 @@ final class OpenAiChatClient implements ProviderClient {
             m.put("max_tokens", r.maxOutputTokens());
             m.put("temperature", r.temperature());
             if (openRouter) {
-                // shortcut: OpenRouter only, low reasoning effort so a reasoning model leaves max_tokens for the JSON
+                // shortcut: OpenRouter only, reasoning off so a reasoning model leaves max_tokens for the JSON
                 // answer (qwen4 spent all 8000 on thinking); a per-run option would be a contract order.
-                m.put("reasoning", Map.of("effort", "low"));
+                m.put("reasoning", Map.of("enabled", false));
             }
         }
         return MAPPER.writeValueAsString(m);
