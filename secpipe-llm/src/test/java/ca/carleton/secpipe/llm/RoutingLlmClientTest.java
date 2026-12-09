@@ -162,6 +162,28 @@ class RoutingLlmClientTest {
     }
 
     @Test
+    void noCreditsOrBadKeyStopsEveryLaterCallWithoutSpendingBudget() throws Exception {
+        for (int status : new int[] {401, 402}) {
+            Scripted p = new Scripted().then(new ProviderStatusException(status, "refused"));
+            CallBudget budget = new CallBudget(10, 0);
+            RoutingLlmClient c = client(p, budget, "a", "b");
+            LlmClient.LlmUnavailableException first = assertThrows(LlmClient.LlmUnavailableException.class,
+                    () -> c.complete(AgentRole.HUNTER, request("hunter.v1", "x")));
+            assertTrue(first.getMessage().contains("refused"), first.getMessage());
+            LlmClient.LlmUnavailableException later = assertThrows(LlmClient.LlmUnavailableException.class,
+                    () -> c.complete(AgentRole.HUNTER, request("hunter.v1", "y")));
+            assertTrue(later.getMessage().startsWith("AI provider refused this run earlier"), later.getMessage());
+            assertEquals(List.of("a"), p.models, "no fallback model and no second call for HTTP " + status);
+            assertEquals(1, budget.used());
+            assertTrue(sleeper.delays.isEmpty());
+        }
+        Scripted moderated = new Scripted().then(new ProviderStatusException(403, "flagged"))
+                .then(new RawCompletion("{}", 0, 0));
+        client(moderated, new CallBudget(10, 0), "a", "b").complete(AgentRole.HUNTER, request("hunter.v1", "x"));
+        assertEquals(List.of("a", "b"), moderated.models, "a 403 still falls back");
+    }
+
+    @Test
     void routingMapsRolesToModelsAndTiers() {
         ModelRouting r = new ModelRouting(ProviderMode.OPENAI, Map.of(AgentRole.HUNTER, "cheap"), Optional.of("dflt"),
                 Map.of(AgentRole.DISPROVER, "strong-model"), Map.of("cheap", CapabilityTier.SMALL));

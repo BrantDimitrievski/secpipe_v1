@@ -6,7 +6,6 @@ import ca.carleton.secpipe.contracts.spi.LlmProviderFactory.RateLimitedException
 import ca.carleton.secpipe.contracts.spi.LlmProviderFactory.RawCompletion;
 import ca.carleton.secpipe.llm.ProviderStatusException;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -85,20 +84,54 @@ final class OpenAiChatClient implements ProviderClient {
             throw new ProviderStatusException(status, "authentication failed (HTTP " + status
                     + ")\nhint: check SECPIPE_API_KEY or " + String.join(" or ", providerKeyVariables));
         }
-        if (status < 200 || status >= 300) {
-            throw new ProviderStatusException(status, "provider returned HTTP " + status);
+        if (status == 402) {
+            throw new ProviderStatusException(status, "out of credits (HTTP 402)" + errorMessage(response.body())
+                    + "\nhint: add credits to the provider account, then re-run");
         }
+        if (status < 200 || status >= 300) {
+            throw new ProviderStatusException(status, "provider returned HTTP " + status
+                    + errorMessage(response.body()));
+        }
+        JsonNode root;
         try {
-            JsonNode root = MAPPER.readTree(response.body());
-            JsonNode content = root.path("choices").path(0).path("message").path("content");
-            if (!content.isString()) {
-                throw new IOException("no choices[0].message.content text");
-            }
-            JsonNode usage = root.path("usage");
-            return new RawCompletion(content.asString(), usage.path("prompt_tokens").asLong(0),
-                    usage.path("completion_tokens").asLong(0));
-        } catch (RuntimeException | IOException e) {
+            root = MAPPER.readTree(response.body());
+        } catch (RuntimeException e) {
             throw new ProviderStatusException(status, "malformed provider response: " + e.getClass().getSimpleName());
+        }
+        JsonNode choice = root.path("choices").path(0);
+        // OpenRouter can report an upstream failure inside an HTTP 200 body, at the top level or on the choice.
+        JsonNode error = root.path("error").isObject() ? root.path("error") : choice.path("error");
+        if (error.isObject()) {
+            int code = error.path("code").asInt(0);
+            throw new ProviderStatusException(code >= 400 && code < 600 ? code : 502, "provider error in an HTTP "
+                    + status + " response" + errorMessage(response.body()));
+        }
+        JsonNode content = choice.path("message").path("content");
+        String finish = choice.path("finish_reason").asString("");
+        if (!content.isString() || content.asString().isEmpty()) {
+            if (finish.equals("length")) {
+                throw new ProviderStatusException(status, "the model hit max_tokens before writing an answer "
+                        + "(finish_reason length, empty content)\nhint: a reasoning model may spend the whole output "
+                        + "budget on reasoning; use a non-reasoning model or one with reasoning off");
+            }
+            throw new ProviderStatusException(status, "malformed provider response: no choices[0].message.content"
+                    + " text (finish_reason " + (finish.isEmpty() ? "absent" : finish) + ")");
+        }
+        JsonNode usage = root.path("usage");
+        return new RawCompletion(content.asString(), usage.path("prompt_tokens").asLong(0),
+                usage.path("completion_tokens").asLong(0));
+    }
+
+    /** ": " plus the provider's {@code error.message}, if the body has one (cut to 200 characters), else "". */
+    private static String errorMessage(String body) {
+        try {
+            JsonNode root = MAPPER.readTree(body);
+            JsonNode error = root.path("error").isObject() ? root.path("error")
+                    : root.path("choices").path(0).path("error");
+            String message = error.path("message").asString("");
+            return message.isBlank() ? "" : ": " + (message.length() > 200 ? message.substring(0, 200) : message);
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 

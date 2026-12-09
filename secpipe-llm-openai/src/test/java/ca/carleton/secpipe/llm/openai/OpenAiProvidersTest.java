@@ -145,6 +145,54 @@ class OpenAiProvidersTest {
                         e -> assertThat(e.getMessage()).contains("malformed provider response"));
     }
 
+    private ProviderStatusException compatibleFailure(int status, String body) {
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(status).withBody(body)));
+        try {
+            compatible(Map.of("OPENROUTER_API_KEY", KEY)).complete("m", REQUEST);
+        } catch (ProviderStatusException e) {
+            return e;
+        } catch (Exception e) {
+            throw new AssertionError("unexpected " + e, e);
+        }
+        throw new AssertionError("no exception");
+    }
+
+    @Test
+    void errorObjectInsideHttp200IsAProviderErrorWithItsMessage() {
+        ProviderStatusException top = compatibleFailure(200,
+                "{\"error\":{\"code\":502,\"message\":\"upstream timed out\"}}");
+        assertThat(top.status()).isEqualTo(502);
+        assertThat(top.retryable()).isTrue();
+        assertThat(top.getMessage()).contains("provider error in an HTTP 200 response: upstream timed out");
+
+        ProviderStatusException onChoice = compatibleFailure(200, "{\"choices\":[{\"error\":{\"code\":\"x\","
+                + "\"message\":\"provider crashed\"},\"finish_reason\":\"error\"}]}");
+        assertThat(onChoice.status()).as("a non-HTTP code maps to 502").isEqualTo(502);
+        assertThat(onChoice.getMessage()).contains("provider crashed");
+    }
+
+    @Test
+    void emptyContentCutOffByMaxTokensNamesReasoning() {
+        ProviderStatusException e = compatibleFailure(200, "{\"choices\":[{\"message\":{\"role\":\"assistant\","
+                + "\"content\":\"\",\"reasoning\":\"thinking...\"},\"finish_reason\":\"length\"}]}");
+        assertThat(e.retryable()).isFalse();
+        assertThat(e.getMessage()).contains("finish_reason length").contains("hint:").contains("reasoning");
+
+        ProviderStatusException nullContent = compatibleFailure(200,
+                "{\"choices\":[{\"message\":{\"content\":null},\"finish_reason\":\"stop\"}]}");
+        assertThat(nullContent.getMessage()).contains("malformed provider response").contains("finish_reason stop");
+    }
+
+    @Test
+    void outOfCreditsHasItsOwnMessageAndHint() {
+        ProviderStatusException e = compatibleFailure(402,
+                "{\"error\":{\"code\":402,\"message\":\"Insufficient credits\"}}");
+        assertThat(e.status()).isEqualTo(402);
+        assertThat(e.retryable()).isFalse();
+        assertThat(e.getMessage()).contains("out of credits (HTTP 402): Insufficient credits").contains("hint:");
+        SecretLeakAssertions.assertNoSecret(KEY, e);
+    }
+
     @Test
     void notJsonBodyIsAnError() {
         wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withBody("<html>")));
