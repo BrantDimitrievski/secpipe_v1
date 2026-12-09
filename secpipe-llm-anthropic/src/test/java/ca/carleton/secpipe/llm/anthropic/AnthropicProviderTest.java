@@ -3,6 +3,7 @@ package ca.carleton.secpipe.llm.anthropic;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -84,6 +85,22 @@ class AnthropicProviderTest {
                 .withRequestBody(containing("\"max_tokens\":500"))
                 .withRequestBody(containing("exactly one JSON object"))
                 .withRequestBody(containing("user prompt")));
+    }
+
+    @Test
+    void temperatureIsNotSentAndABadRequestCarriesTheApiMessage() throws Exception {
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200)
+                .withBody(fixture("messages-ok.json"))));
+        client(Map.of("ANTHROPIC_API_KEY", KEY)).complete("claude-sonnet-5-5", REQUEST);
+        wm.verify(postRequestedFor(urlEqualTo(PATH)).withRequestBody(notContaining("temperature")));
+
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(400).withBody("{\"type\":\"error\","
+                + "\"error\":{\"type\":\"invalid_request_error\",\"message\":\"`x` is deprecated.\"}}")));
+        assertThatThrownBy(() -> client(Map.of("ANTHROPIC_API_KEY", KEY)).complete("m", REQUEST))
+                .isInstanceOfSatisfying(ProviderStatusException.class, e -> {
+                    assertThat(e.retryable()).isFalse();
+                    assertThat(e.getMessage()).isEqualTo("provider returned HTTP 400: `x` is deprecated.");
+                });
     }
 
     @Test
