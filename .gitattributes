@@ -1,0 +1,7 @@
+# LF in every checkout, on every OS: prompts, golden files, schemas and scripts are read byte for byte, and a
+# Windows checkout with core.autocrlf=true turned them into CRLF (prompt markers not found, golden tests failing).
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# Committed with CRLF on purpose (ported MVP data); keep its bytes as they are.
+secpipe-eval/src/main/resources/mvp/fix-commits.csv -text
