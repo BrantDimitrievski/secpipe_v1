@@ -212,6 +212,20 @@ class OpenAiProvidersTest {
     }
 
     @Test
+    void compatibleProbeNeedsAKeyForARemoteServerButNotForALocalOne() {
+        SecPipeConfig openRouter = config(ProviderMode.OPENAI_COMPATIBLE, Optional.of("https://openrouter.ai/api/v1"));
+        OpenAiCompatibleProviderFactory f = new OpenAiCompatibleProviderFactory();
+        assertThat(f.probe(openRouter, Map.of())).hasValueSatisfying(m -> assertThat(m)
+                .contains("no API key").contains("OPENROUTER_API_KEY").contains("hint:"));
+        assertThat(f.probe(openRouter, Map.of("OPENROUTER_API_KEY", "x"))).isEmpty();
+        assertThat(f.probe(openRouter, Map.of("SECPIPE_LLM_KEY", "x"))).isEmpty();
+        for (String local : List.of("http://localhost:11434/v1", "http://127.0.0.1:8000/v1", "http://[::1]:8000/v1")) {
+            assertThat(f.probe(config(ProviderMode.OPENAI_COMPATIBLE, Optional.of(local)), Map.of())).as(local)
+                    .isEmpty();
+        }
+    }
+
+    @Test
     void probesReportMissingKeyOrBaseUrlWithHints() {
         SecPipeConfig noUrl = config(ProviderMode.OPENAI_COMPATIBLE, Optional.empty());
         assertThat(new OpenAiCompatibleProviderFactory().probe(noUrl, Map.of()))
