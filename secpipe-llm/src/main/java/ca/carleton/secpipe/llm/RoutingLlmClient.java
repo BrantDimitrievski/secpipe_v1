@@ -29,6 +29,9 @@ import java.util.concurrent.TimeoutException;
  * unknown host, connect timeout: the provider never saw the request) is refunded when the budget is a
  * {@link CallBudget}. No budget left gives {@code BudgetExhaustedException}; every model failing gives
  * {@code LlmUnavailableException}. Both carry only redacted text and never wrap the provider exception.
+ *
+ * <p>A 401 or 402 (bad key, no credits) will not get better during the run, so after the first one
+ * every later request fails at once with the same error, without calling the provider or spending budget.
  */
 public final class RoutingLlmClient implements SecPipeLlmClient {
 
@@ -44,6 +47,7 @@ public final class RoutingLlmClient implements SecPipeLlmClient {
     private final UsageLedger usage;
     private final RunLog log;
     private final Sleeper sleeper;
+    private volatile String refusal;
 
     public RoutingLlmClient(ModelRouting routing, ProviderClient provider, Budget budget, Redactor redactor,
                             RunLog log, Sleeper sleeper) {
@@ -77,6 +81,11 @@ public final class RoutingLlmClient implements SecPipeLlmClient {
             throw new LlmUnavailableException("no model configured for role " + role
                     + "; hint: set --model or --model-for-role", null);
         }
+        String refused = refusal;
+        if (refused != null) {
+            throw new LlmUnavailableException("AI provider refused this run earlier, so it is not called again: "
+                    + refused, null);
+        }
         int attempts = 0;
         String lastError = "";
         Optional<String> note = Optional.empty();
@@ -105,6 +114,13 @@ public final class RoutingLlmClient implements SecPipeLlmClient {
                     }
                     lastError = describe(e);
                     UsageLedger.Outcome outcome = classify(e);
+                    if (e instanceof ProviderStatusException ps && refusesRun(ps.status())) {
+                        refusal = lastError;
+                        log.warn("llm: the provider refused the key or account (HTTP " + ps.status()
+                                + "); every later AI call in this run fails at once: " + lastError);
+                        usage.recordFailure(role, model.modelId(), attempts, outcome, lastError);
+                        throw new LlmUnavailableException("AI provider refused the request: " + lastError, null);
+                    }
                     usage.recordFailure(role, model.modelId(), attempts, outcome, lastError);
                     log.warn("llm: " + role + " attempt " + attempts + " on " + model.modelId() + " failed: "
                             + lastError);
@@ -139,6 +155,11 @@ public final class RoutingLlmClient implements SecPipeLlmClient {
 
     private static Optional<Duration> retryAfter(Exception e) {
         return e instanceof RateLimitedException rl ? rl.retryAfter() : Optional.empty();
+    }
+
+    /** Bad key or no credits: the provider will refuse every later call too (a 403 can be one request's moderation). */
+    static boolean refusesRun(int status) {
+        return status == 401 || status == 402;
     }
 
     static UsageLedger.Outcome classify(Throwable e) {
