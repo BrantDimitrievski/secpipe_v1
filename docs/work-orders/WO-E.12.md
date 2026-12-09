@@ -19,6 +19,7 @@ Implementation notes:
 - With an LLM provider and no `--max-agent-calls`, the scan gets `--max-agent-calls 5000`: 3 disprover calls (AgentRunner's fresh attempts) on each of ~1,100 candidates (1,041 reported AI-off) plus test generation, which stops once `--max-sandbox-runs` is used up.
 - Budget order needs no `Budget.reserve`: the graph is sequential, so `disprove` spends before `test_evidence` and `remediate`.
 - After the scan, `terminal_state: incomplete` in `run-metadata.json` → exit 1 with the reason, no scorecard. Plain `grep` (no `python3`/`jq`, which Windows hosts may lack).
+- Before scanning, `$OUT/scan` and the old scorecard files are removed, so a scorecard can never pick up a previous run's findings or metadata (review finding 2026-12-09).
 - `--dry-run` output without the new options is unchanged.
 
 Tests to write: `BenchmarkScriptTest` — `--check-env` needs a key and base URL for `openai-compatible` and never prints the key; options reach the scan command; default budget only for an LLM provider and an explicit `--max-agent-calls` wins.
