@@ -110,8 +110,8 @@ public final class AgentRunner {
             }
             String reason;
             O output = null;
-            if (response.text() == null) {
-                reason = "malformed output: empty reply";
+            if (response.text() == null || response.text().isBlank()) {
+                reason = "malformed output: empty reply (a reasoning model may have used all of max_tokens)";
             } else {
                 try {
                     output = decoder.decode(response.text(), agent.outputType());

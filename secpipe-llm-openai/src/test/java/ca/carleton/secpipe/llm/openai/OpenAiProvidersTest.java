@@ -172,11 +172,13 @@ class OpenAiProvidersTest {
     }
 
     @Test
-    void emptyContentCutOffByMaxTokensNamesReasoning() {
-        ProviderStatusException e = compatibleFailure(200, "{\"choices\":[{\"message\":{\"role\":\"assistant\","
-                + "\"content\":\"\",\"reasoning\":\"thinking...\"},\"finish_reason\":\"length\"}]}");
-        assertThat(e.retryable()).isFalse();
-        assertThat(e.getMessage()).contains("finish_reason length").contains("hint:").contains("reasoning");
+    void emptyContentCutOffByMaxTokensIsAnEmptyAnswerSoAFreshAgentRetries() throws Exception {
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withBody("{\"choices\":[{\"message\":"
+                + "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"thinking...\"},\"finish_reason\":"
+                + "\"length\"}],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":16000}}")));
+        RawCompletion cut = compatible(Map.of("OPENROUTER_API_KEY", KEY)).complete("m", REQUEST);
+        assertThat(cut.text()).isEmpty();
+        assertThat(cut.outputTokens()).as("the reasoning tokens are still counted").isEqualTo(16000);
 
         ProviderStatusException nullContent = compatibleFailure(200,
                 "{\"choices\":[{\"message\":{\"content\":null},\"finish_reason\":\"stop\"}]}");
