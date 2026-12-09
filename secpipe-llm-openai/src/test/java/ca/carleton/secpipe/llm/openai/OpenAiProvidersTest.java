@@ -180,9 +180,13 @@ class OpenAiProvidersTest {
         assertThat(cut.text()).isEmpty();
         assertThat(cut.outputTokens()).as("the reasoning tokens are still counted").isEqualTo(16000);
 
-        ProviderStatusException nullContent = compatibleFailure(200,
-                "{\"choices\":[{\"message\":{\"content\":null},\"finish_reason\":\"stop\"}]}");
-        assertThat(nullContent.getMessage()).contains("malformed provider response").contains("finish_reason stop");
+        // finished without content (seen on qwen4, 3 of 1,685 calls): also an empty answer, not an outage
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200)
+                .withBody("{\"choices\":[{\"message\":{\"content\":null},\"finish_reason\":\"stop\"}]}")));
+        assertThat(compatible(Map.of("OPENROUTER_API_KEY", KEY)).complete("m", REQUEST).text()).isEmpty();
+
+        ProviderStatusException noChoice = compatibleFailure(200, "{\"choices\":[]}");
+        assertThat(noChoice.getMessage()).contains("malformed provider response").contains("finish_reason absent");
     }
 
     @Test
