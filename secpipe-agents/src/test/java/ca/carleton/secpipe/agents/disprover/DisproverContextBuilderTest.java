@@ -48,7 +48,9 @@ class DisproverContextBuilderTest {
         }
         lines.add("        sink(p);");                          // line 43
         lines.add("    }");                                     // line 44
-        lines.add("    void other() { }");
+        for (int i = 0; i < DisproverContextBuilder.WHOLE_FILE_LINES; i++) {
+            lines.add("    void other" + i + "() { }");         // too long to be shown whole
+        }
         lines.add("}");
         MemorySourceIndex idx = new MemorySourceIndex(Map.of("src/Big.java", lines));
         Candidate c = withTrace(toolCandidate(9, "X"), List.of(
@@ -58,8 +60,38 @@ class DisproverContextBuilderTest {
 
         assertThat(in.slices()).singleElement().satisfies(s -> {
             assertThat(s.fromLine()).isEqualTo(2);
-            assertThat(s.toLine()).isEqualTo(46);
+            assertThat(s.toLine()).isEqualTo(58);                // sink line 43 + radius 15
         });
+    }
+
+    @Test
+    void smallTracedFileIsShownWholeWithTheHelperMethodsItCalls() {
+        // WO-G.20: the verdict turns on doSomething (same file, never on the trace) and on Helper.clean (other file)
+        String test = "src/main/java/app/Servlet.java";
+        String helper = "src/main/java/app/util/Helper.java";
+        List<String> servlet = List.of("package app;", "class Servlet {", "    void doPost(String p) {",
+                "        String bar = new Inner().doSomething(p);", "        sink(app.util.Helper.clean(bar));",
+                "    }", "    class Inner {", "        String doSomething(String p) { return \"constant\"; }",
+                "    }", "}");
+        List<String> helperLines = new ArrayList<>(List.of("package app.util;", "public class Helper {",
+                "    public static String clean(String s) {", "        return s.replace(\"'\", \"\");", "    }",
+                "    public static String unrelated(String s) {", "        return s;", "    }"));
+        for (int i = 0; i < 130; i++) {
+            helperLines.add("    // filler " + i);                // a long class: only the called method is shown
+        }
+        helperLines.add("}");
+        MemorySourceIndex idx = new MemorySourceIndex(Map.of(test, servlet, helper, helperLines));
+        Candidate c = withTrace(toolCandidate(9, "X"), List.of(
+                new Finding.TraceStep(Finding.TraceKind.SINK, test, 5, "Servlet#doPost(String)", "sink")));
+
+        DisproverInput in = new DisproverContextBuilder(idx, Optional.empty()).build(c);
+
+        assertThat(in.slices()).extracting(SourceSlice::path).containsExactly(test, helper);
+        assertThat(in.slices().get(0).content()).contains("return \"constant\";");
+        assertThat(in.slices().get(0).fromLine()).isEqualTo(1);
+        assertThat(in.slices().get(0).toLine()).isEqualTo(10);
+        assertThat(in.slices().get(1).content()).contains("public static String clean").doesNotContain("unrelated");
+        assertThat(in.truncated()).isFalse();
     }
 
     @Test

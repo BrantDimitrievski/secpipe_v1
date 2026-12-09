@@ -2,3 +2,6 @@ CWE-78 (OS command injection) controls:
 - ProcessBuilder / Runtime.exec(String[]) with a fixed executable and no shell (no "sh -c", "cmd /c").
 - Strict allowlist of argument values mapped to constants.
 Not a control: quoting by hand, blacklisting ";", "|" or "&" when a shell interprets the string.
+Still command injection (do not reject for this): request data that reaches only the environment passed to the
+process (the envp argument of Runtime.exec, or ProcessBuilder.environment()) while the command itself is fixed.
+An attacker-set variable such as LD_PRELOAD, PATH or IFS changes what the command runs.
