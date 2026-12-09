@@ -91,6 +91,10 @@ public final class DisproverAgent implements Agent<DisproverInput, DisproverResu
         for (SourceSlice s : in.slices()) {
             b.append(renderer.untrusted(s.path(), s.fromLine(), s.toLine(), s.content()));
         }
+        if (!in.priorRejections().isEmpty()) {
+            b.append("\nEarlier answers for this candidate were thrown away. Do not repeat these mistakes:\n");
+            in.priorRejections().forEach(r -> b.append("- ").append(r).append('\n'));
+        }
         return b.toString();
     }
 

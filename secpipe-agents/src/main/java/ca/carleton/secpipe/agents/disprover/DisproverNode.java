@@ -25,6 +25,7 @@ import ca.carleton.secpipe.contracts.spi.SourceIndex;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +38,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pipeline node {@code disprove} (WO-G.4, PLAN Part 5 §A7). Runs after the deterministic refuter.
@@ -156,7 +159,7 @@ public final class DisproverNode implements PipelineNode {
                     continue;
                 }
                 outcomes.add(pool.submit(() -> {
-                    AgentOutcome<DisproverResult> o = runner.run(new DisproverAgent(), input,
+                    AgentOutcome<DisproverResult> o = runWithHints(runner, input,
                             GroundingContext.of(sources, Set.of(fp)));
                     if (o instanceof AgentOutcome.Ok<DisproverResult> ok) {
                         cache.append(key, fp, ok);
@@ -210,6 +213,72 @@ public final class DisproverNode implements PipelineNode {
                 e.replaceCandidates(), e.addCandidates(), List.copyOf(records), Map.copyOf(drafts), e.toolRuns(),
                 e.timingsMs(), e.hunterWave(), e.criticPasses(), e.criticSaysStop(), e.fixAttemptsByFingerprint(),
                 e.prior(), e.notes(), e.incompleteReason());
+    }
+
+    /**
+     * Up to {@link AgentRunner#MAX_ATTEMPTS} fresh disprovers, one call each. A discarded answer is still thrown away
+     * whole and never repaired; the next disprover is only told why, in fixed wording (WO-G.21). On qwen4, 9 of the
+     * 10 false positives left on the Benchmark were candidates whose three blind attempts all slipped on the schema.
+     */
+    static AgentOutcome<DisproverResult> runWithHints(AgentRunner runner, DisproverInput input,
+                                                      GroundingContext grounding) {
+        Set<String> hints = new LinkedHashSet<>();
+        String last = "";
+        for (int attempt = 1; attempt <= AgentRunner.MAX_ATTEMPTS; attempt++) {
+            AgentOutcome<DisproverResult> o = runner.run(new DisproverAgent(),
+                    input.withPriorRejections(List.copyOf(hints)), grounding, 1);
+            switch (o) {
+                case AgentOutcome.Ok<DisproverResult> ok -> {
+                    return new AgentOutcome.Ok<>(ok.value(), attempt, ok.agentId(), ok.model());
+                }
+                case AgentOutcome.Unavailable<DisproverResult> u -> {
+                    return new AgentOutcome.Unavailable<>(u.reason(), attempt);
+                }
+                case AgentOutcome.Dropped<DisproverResult> d -> {
+                    last = d.reason();
+                    hints.add(hint(d.reason()));
+                }
+            }
+        }
+        return new AgentOutcome.Dropped<>("agent output invalid " + AgentRunner.MAX_ATTEMPTS + " times; last: "
+                + last.replaceFirst("^agent output invalid 1 times; last: ", ""), AgentRunner.MAX_ATTEMPTS);
+    }
+
+    private static final Pattern MISSING = Pattern.compile("(/[a-z_0-9/]*): violates \\S+: required property "
+            + "'([a-z_]+)' not found");
+    private static final Pattern WRONG_TYPE = Pattern.compile("(/[a-z_0-9/]*): violates \\S+: [a-z]+ found, "
+            + "([a-z]+) expected");
+
+    /** Fixed guidance for one discard reason. Only schema property names and JSON types are echoed. */
+    static String hint(String reason) {
+        Matcher missing = MISSING.matcher(reason);
+        if (missing.find()) {
+            return "an earlier answer left out the required property `" + missing.group(2) + "`"
+                    + (missing.group(1).length() > 1 ? " inside `" + missing.group(1) + "`" : "");
+        }
+        Matcher type = WRONG_TYPE.matcher(reason);
+        if (type.find()) {
+            return "an earlier answer used the wrong JSON type at `" + type.group(1) + "`: the schema wants "
+                    + (type.group(2).equals("object") ? "an object" : type.group(2)) + " there";
+        }
+        if (reason.contains("empty reply")) {
+            return "an earlier answer was empty: reason briefly, then write the JSON object";
+        }
+        if (reason.contains("malformed JSON")) {
+            return "an earlier answer was not one complete JSON object: check quotes, commas and closing brackets";
+        }
+        if (reason.contains("is not defined in the schema")) {
+            return "an earlier answer added a property the schema does not define: use only the schema's property "
+                    + "names";
+        }
+        if (reason.contains("must not be valid")) {
+            return "an earlier answer mixed fields from different verdicts: include exactly the fields listed for "
+                    + "your verdict and leave the others out";
+        }
+        if (reason.contains("ungrounded output")) {
+            return "an earlier answer cited a file or line that is not in the data blocks: cite only lines shown";
+        }
+        return "an earlier answer did not validate against the schema: follow it exactly";
     }
 
     private static AgentOutcome<DisproverResult> await(Future<AgentOutcome<DisproverResult>> f) {
