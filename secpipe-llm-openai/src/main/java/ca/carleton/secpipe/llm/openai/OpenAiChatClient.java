@@ -111,16 +111,19 @@ final class OpenAiChatClient implements ProviderClient {
         }
         JsonNode content = choice.path("message").path("content");
         String finish = choice.path("finish_reason").asString("");
+        JsonNode usage = root.path("usage");
         if (!content.isString() || content.asString().isEmpty()) {
-            if (finish.equals("length")) {
-                throw new ProviderStatusException(status, "the model hit max_tokens before writing an answer "
-                        + "(finish_reason length, empty content)\nhint: a reasoning model may spend the whole output "
-                        + "budget on reasoning; use a non-reasoning model or one with reasoning off");
+            if (finish.equals("length") || finish.equals("stop")) {
+                // The model finished (or spent all of max_tokens thinking) without writing an answer. That is a bad
+                // answer, not a provider outage: return it empty so the agent runner discards it and a fresh agent
+                // tries again (and the tokens are counted). As an error it made the candidate "unavailable" with
+                // no second try.
+                return new RawCompletion("", usage.path("prompt_tokens").asLong(0),
+                        usage.path("completion_tokens").asLong(0));
             }
             throw new ProviderStatusException(status, "malformed provider response: no choices[0].message.content"
                     + " text (finish_reason " + (finish.isEmpty() ? "absent" : finish) + ")");
         }
-        JsonNode usage = root.path("usage");
         return new RawCompletion(content.asString(), usage.path("prompt_tokens").asLong(0),
                 usage.path("completion_tokens").asLong(0));
     }
