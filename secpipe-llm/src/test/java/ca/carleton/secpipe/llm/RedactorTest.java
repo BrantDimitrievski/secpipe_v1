@@ -39,4 +39,10 @@ class RedactorTest {
         assertEquals("", Redactor.shapesOnly().redact(null));
         assertTrue(Redactor.isSecretName("openai_api_key"));
     }
+
+    @Test
+    void scrubsAnOpenRouterKey() {
+        Redactor r = Redactor.forEnv(Map.of("OPENROUTER_API_KEY", "or-v1-0123456789abcdef"));
+        assertEquals("key=" + Redactor.MASK, r.redact("key=or-v1-0123456789abcdef"));
+    }
 }

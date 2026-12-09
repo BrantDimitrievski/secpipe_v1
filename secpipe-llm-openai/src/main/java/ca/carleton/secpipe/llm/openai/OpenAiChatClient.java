@@ -13,6 +13,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -28,28 +29,28 @@ final class OpenAiChatClient implements ProviderClient {
 
     private final URI endpoint;
     private final Map<String, String> env;
-    private final String providerKeyVariable;
+    private final List<String> providerKeyVariables;
     private final boolean keyRequired;
     private final boolean official;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
 
     /** {@code official}: api.openai.com semantics (max_completion_tokens, no temperature). */
-    OpenAiChatClient(String baseUrl, Map<String, String> env, String providerKeyVariable, boolean keyRequired,
+    OpenAiChatClient(String baseUrl, Map<String, String> env, List<String> providerKeyVariables, boolean keyRequired,
                      boolean official) {
         String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.endpoint = URI.create(base + "/chat/completions");
         this.env = env;
-        this.providerKeyVariable = providerKeyVariable;
+        this.providerKeyVariables = List.copyOf(providerKeyVariables);
         this.keyRequired = keyRequired;
         this.official = official;
     }
 
     @Override
     public RawCompletion complete(String modelId, LlmClient.Request request) throws Exception {
-        Optional<String> key = OpenAiCompatibleSupport.key(env, providerKeyVariable);
+        Optional<String> key = OpenAiCompatibleSupport.key(env, providerKeyVariables);
         if (key.isEmpty() && keyRequired) {
             throw new ProviderStatusException(401,
-                    "no API key\nhint: set SECPIPE_API_KEY or " + providerKeyVariable);
+                    "no API key\nhint: set SECPIPE_API_KEY or " + String.join(" or ", providerKeyVariables));
         }
         HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint).timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
@@ -62,7 +63,7 @@ final class OpenAiChatClient implements ProviderClient {
     private String body(String modelId, LlmClient.Request r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("model", modelId);
-        m.put("messages", java.util.List.of(
+        m.put("messages", List.of(
                 Map.of("role", "system", "content", r.systemPrompt()),
                 Map.of("role", "user", "content", r.userPrompt())));
         m.put("response_format", Map.of("type", "json_object"));
@@ -82,7 +83,7 @@ final class OpenAiChatClient implements ProviderClient {
         }
         if (status == 401 || status == 403) {
             throw new ProviderStatusException(status, "authentication failed (HTTP " + status
-                    + ")\nhint: check SECPIPE_API_KEY or " + providerKeyVariable);
+                    + ")\nhint: check SECPIPE_API_KEY or " + String.join(" or ", providerKeyVariables));
         }
         if (status < 200 || status >= 300) {
             throw new ProviderStatusException(status, "provider returned HTTP " + status);

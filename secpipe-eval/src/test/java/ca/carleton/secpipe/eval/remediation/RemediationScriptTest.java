@@ -38,6 +38,7 @@ class RemediationScriptTest {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.environment().clear();
         pb.environment().put("PATH", System.getenv("PATH"));
+        pb.environment().put("SECPIPE_NO_ENV_FILE", "1"); // a developer's own .env must not change these results
         pb.environment().putAll(env);
         Path out = Files.createTempFile("remediation-script", ".out");
         Path err = Files.createTempFile("remediation-script", ".err");
@@ -78,6 +79,10 @@ class RemediationScriptTest {
                 .as("openai-compatible without a base URL").isEqualTo(2);
         assertThat(run(Map.of("OPENAI_API_KEY", "x"), "--provider", "openai-compatible", "--llm-base-url",
                 "http://localhost:8000/v1", "--check-env").exit()).isZero();
+        assertThat(run(Map.of("OPENROUTER_API_KEY", "x"), "--provider", "openai-compatible", "--llm-base-url",
+                "https://openrouter.ai/api/v1", "--check-env").exit()).isZero();
+        assertThat(run(Map.of("OPENROUTER_API_KEY", "x"), "--provider", "openai", "--check-env").exit())
+                .as("an OpenRouter key never counts for api.openai.com").isEqualTo(2);
     }
 
     @Test

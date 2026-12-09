@@ -2,7 +2,9 @@ package ca.carleton.secpipe.llm.openai;
 
 import ca.carleton.secpipe.contracts.agent.AgentRole;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -19,9 +21,13 @@ final class OpenAiCompatibleSupport {
         return Map.copyOf(m);
     }
 
-    /** First non-blank of SECPIPE_API_KEY, the provider variable, SECPIPE_LLM_KEY. */
-    static Optional<String> key(Map<String, String> env, String providerVariable) {
-        for (String name : new String[] {"SECPIPE_API_KEY", providerVariable, "SECPIPE_LLM_KEY"}) {
+    /** First non-blank of SECPIPE_API_KEY, the provider variables in order, SECPIPE_LLM_KEY. */
+    static Optional<String> key(Map<String, String> env, List<String> providerVariables) {
+        List<String> names = new ArrayList<>();
+        names.add("SECPIPE_API_KEY");
+        names.addAll(providerVariables);
+        names.add("SECPIPE_LLM_KEY");
+        for (String name : names) {
             String v = env.get(name);
             if (v != null && !v.isBlank()) {
                 return Optional.of(v);
@@ -31,7 +37,7 @@ final class OpenAiCompatibleSupport {
     }
 
     static Optional<String> keyProbe(Map<String, String> env, String providerVariable, String provider) {
-        return key(env, providerVariable).isPresent() ? Optional.empty()
+        return key(env, List.of(providerVariable)).isPresent() ? Optional.empty()
                 : Optional.of("no API key for " + provider + "\nhint: set SECPIPE_API_KEY or " + providerVariable);
     }
 }

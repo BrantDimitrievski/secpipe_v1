@@ -76,8 +76,9 @@ java -jar secpipe-cli/target/secpipe.jar --help
   **never repaired**. Do not add "lenient" JSON parsing anywhere.
 - Repo content goes into prompts only via `PromptRenderer.untrusted(...)`. Never concatenate source text
   into a prompt string yourself.
-- API keys come only from environment variables at call time. Never store them in fields, config records,
-  logs, files, prompts, SARIF, reports, or the sandbox env. Tests must assert this where relevant
+- API keys come only from environment variables at call time, or from the untracked `<repo>/.env` that the
+  `scripts/eval/*.sh` scripts load into the environment. Never store them in fields, config records, logs,
+  committed files, prompts, SARIF, reports, or the sandbox env. Tests must assert this where relevant
   (`SecretLeakAssertions`).
 - A `small`-tier model must never be the sole reason a tool-flagged candidate is `rejected`.
 

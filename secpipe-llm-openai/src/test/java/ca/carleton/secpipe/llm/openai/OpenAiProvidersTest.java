@@ -191,6 +191,41 @@ class OpenAiProvidersTest {
     }
 
     @Test
+    void compatibleReadsOpenRouterKeyAfterOpenAiKey() throws Exception {
+        wm.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withBody(fixture("chat-ok.json"))));
+
+        compatible(Map.of("OPENROUTER_API_KEY", "sk-or-key-0000000000001")).complete("m", REQUEST);
+        compatible(Map.of("OPENAI_API_KEY", KEY, "OPENROUTER_API_KEY", "sk-or-key-0000000000001"))
+                .complete("m", REQUEST);
+
+        wm.verify(1, postRequestedFor(urlEqualTo(PATH))
+                .withHeader("Authorization", equalTo("Bearer sk-or-key-0000000000001")));
+        wm.verify(1, postRequestedFor(urlEqualTo(PATH)).withHeader("Authorization", equalTo("Bearer " + KEY)));
+    }
+
+    @Test
+    void officialOpenAiNeverSendsAnOpenRouterKey() {
+        wm.resetAll();
+        assertThatThrownBy(() -> openai(Map.of("OPENROUTER_API_KEY", "sk-or-key-0000000000001")).complete("m", REQUEST))
+                .isInstanceOfSatisfying(ProviderStatusException.class, e -> assertThat(e.status()).isEqualTo(401));
+        assertThat(wm.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void compatibleProbeNeedsAKeyForARemoteServerButNotForALocalOne() {
+        SecPipeConfig openRouter = config(ProviderMode.OPENAI_COMPATIBLE, Optional.of("https://openrouter.ai/api/v1"));
+        OpenAiCompatibleProviderFactory f = new OpenAiCompatibleProviderFactory();
+        assertThat(f.probe(openRouter, Map.of())).hasValueSatisfying(m -> assertThat(m)
+                .contains("no API key").contains("OPENROUTER_API_KEY").contains("hint:"));
+        assertThat(f.probe(openRouter, Map.of("OPENROUTER_API_KEY", "x"))).isEmpty();
+        assertThat(f.probe(openRouter, Map.of("SECPIPE_LLM_KEY", "x"))).isEmpty();
+        for (String local : List.of("http://localhost:11434/v1", "http://127.0.0.1:8000/v1", "http://[::1]:8000/v1")) {
+            assertThat(f.probe(config(ProviderMode.OPENAI_COMPATIBLE, Optional.of(local)), Map.of())).as(local)
+                    .isEmpty();
+        }
+    }
+
+    @Test
     void probesReportMissingKeyOrBaseUrlWithHints() {
         SecPipeConfig noUrl = config(ProviderMode.OPENAI_COMPATIBLE, Optional.empty());
         assertThat(new OpenAiCompatibleProviderFactory().probe(noUrl, Map.of()))

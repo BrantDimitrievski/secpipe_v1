@@ -89,6 +89,8 @@ class SetupNodeTest {
                 .noneMatch(f -> f.contains("secrets"));
         ProjectProfiler profiler = new ProjectProfiler(List.of());
         assertThat(profiler.denied("prod.env")).isTrue();
+        assertThat(profiler.denied(".env")).as("a key file named exactly .env at the root").isTrue();
+        assertThat(profiler.denied("config/.env")).isTrue();
         assertThat(profiler.denied("conf/server.pem")).isTrue();
         assertThat(profiler.denied("home/.ssh/id_rsa.pub")).isTrue();
         assertThat(profiler.denied("src/main/java/a/A.java")).isFalse();
