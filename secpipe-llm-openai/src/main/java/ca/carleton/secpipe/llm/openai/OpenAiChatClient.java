@@ -24,7 +24,8 @@ final class OpenAiChatClient implements ProviderClient {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
-    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
+    // A reasoning model writing up to 24,000 tokens can take several minutes; 2 minutes cut such replies off.
+    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(10);
 
     private final URI endpoint;
     private final Map<String, String> env;
@@ -65,6 +66,8 @@ final class OpenAiChatClient implements ProviderClient {
         m.put("messages", List.of(
                 Map.of("role", "system", "content", r.systemPrompt()),
                 Map.of("role", "user", "content", r.userPrompt())));
+        // json_object, not json_schema: on OpenRouter one qwen4 host (Makora) answered a strict schema with filler
+        // ("description": "d") in 4 of 4 probes, while json_object plus the prompt's field list was right 4 of 4.
         m.put("response_format", Map.of("type", "json_object"));
         if (official) {
             m.put("max_completion_tokens", r.maxOutputTokens());
